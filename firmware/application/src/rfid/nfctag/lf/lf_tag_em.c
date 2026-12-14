@@ -121,6 +121,7 @@ static void lpcomp_event_handler(nrf_lpcomp_event_t event) {
         g_is_tag_emulating = true;
         g_usb_led_marquee_enable = false;
         g_detector_lf_field = true;
+        g_detector_lf_seen++;
         if (m_lf_detect_timer_created) {
             app_timer_start(m_lf_detect_timer, APP_TIMER_TICKS(LF_DETECT_POLL_MS), NULL);
         }

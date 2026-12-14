@@ -109,6 +109,8 @@ uint8_t tag_emulation_get_slot(void);
 bool tag_emulation_is_detector_slot(void);
 extern volatile bool g_detector_hf_field;
 extern volatile bool g_detector_lf_field;
+extern volatile uint32_t g_detector_hf_seen;
+extern volatile uint32_t g_detector_lf_seen;
 // Switch the card slot to control whether the passing parameter control is closed during the switching period to listen to
 void tag_emulation_change_slot(uint8_t index, bool sense_disable);
 // Get the card slot to enable the state

@@ -66,7 +66,8 @@ When **slot 8** is selected in normal (tag) mode, the Chameleon stops being a cr
 | HF (13.56 MHz) | **Red** | On |
 | LF + HF | **Green** | On |
 
-- **Response time:** the colour clears as soon as the field goes away (almost instantly for HF, within about 0.1 s for LF).
+- **Live sampling with a 3-second memory:** both bands are sampled every 0.1 s. A band counts as present while it has been seen in the last **3 seconds**. After that it's forgotten. So the colour shows what's in range *now*: go from an HF reader to an LF reader and it shows green briefly, then blue within about 3 s. Take it out of every field and it goes back to white within about 3 s. The hold also keeps pulsing low-power readers (which only switch their field on every few hundred ms) from flickering.
+- **Fixed: "HF stuck on".** Before this, once HF had been seen, the detector kept thinking it was there. A later LF-only field showed green instead of blue, and no field at all showed red instead of white. The cause: on the nRF52840 the NFC driver ignores every field event, including "field lost", until the NFC block is activated, and the detector never activated it. Now it activates (still with auto-anticollision off and receive never enabled, so it still never answers). The HF reading is also double-checked against the chip's live field-present register every sample, so a missed "field lost" can't make it stick again.
 - **What it can tell apart:** LF vs HF only. It can't measure the exact frequency, so a 134 kHz reader will most likely show as LF.
 - **Range:** about the same as emulating a real card.
 - **What still works on slot 8:** the buttons (slot switching, field generator, LF clone). Whatever card data is stored in slot 8 is ignored while it's the detector.
@@ -80,6 +81,7 @@ When **slot 8** is selected in normal (tag) mode, the Chameleon stops being a cr
   ```
 
 - **Colours:** hardcoded in `detector_led_process()` in `firmware/application/src/app_main.c`.
+- **Memory time and sample rate:** `DETECTOR_HOLD_MS` (default `3000`) and `DETECTOR_SAMPLE_MS` (default `100`) in `app_main.c`. Rebuild to change them.
 - **Slots 1–7** behave exactly like upstream.
 
 ---
@@ -149,10 +151,10 @@ the ten formats above; the device validates the byte length against the slot's c
 
 ## Files touched
 
-- `firmware/application/src/app_main.c`: LF auto-clone, field generator LEDs and emulation pause, detector LED painting.
+- `firmware/application/src/app_main.c`: LF auto-clone, field generator LEDs and emulation pause, detector LED painting and the detector's 100 ms sample / 3 s hold timer.
 - `firmware/application/src/settings.h`: new button function `SettingsButtonCloneLfAuto = 6`.
 - `firmware/application/src/rfid/nfctag/tag_emulation.c/.h`: detector slot definition; slot 8 always senses HF and LF.
-- `firmware/application/src/rfid/nfctag/hf/nfc_14a.c`: in detector mode, HF field sensing without ever responding.
+- `firmware/application/src/rfid/nfctag/hf/nfc_14a.c`: in detector mode, HF field sensing without ever responding. The NFCT is activated so "field lost" events get through.
 - `firmware/application/src/rfid/nfctag/lf/lf_tag_em.c`: in detector mode, LF field sensing with no broadcast, plus polling for when the field goes away.
 - `software/script/chameleon_enum.py`: `ButtonPressFunction.CLONE_LF = 6`, so the CLI can set it.
 - LF format pack (§4):

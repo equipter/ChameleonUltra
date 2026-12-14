@@ -407,6 +407,9 @@ bool tag_emulation_factory_data(uint8_t slot, tag_specific_type_t tag_type) {
  */
 volatile bool g_detector_hf_field = false;
 volatile bool g_detector_lf_field = false;
+// Bumped on every field-appeared event, so even a brief field pulse is seen by the LED logic.
+volatile uint32_t g_detector_hf_seen = 0;
+volatile uint32_t g_detector_lf_seen = 0;
 
 bool tag_emulation_is_detector_slot(void) {
     return tag_emulation_get_slot() == TAG_DETECTOR_SLOT;

@@ -1255,8 +1255,69 @@ static void button_press_process(void) {
 }
 
 // Field detector slot LED: LF = blue, HF = red, both = green, no field = white.
-// Field flags are set from interrupt context; the LEDs are only painted here.
+// Each band is sampled every DETECTOR_SAMPLE_MS. A band counts as present while it was
+// seen within the last DETECTOR_HOLD_MS, then it is forgotten, so the colour follows
+// what is in range now (and pulsing low-power readers don't flicker).
+#define DETECTOR_SAMPLE_MS 100
+#define DETECTOR_HOLD_MS   3000
+#define DETECTOR_HOLD_TICKS (DETECTOR_HOLD_MS / DETECTOR_SAMPLE_MS)
+
+APP_TIMER_DEF(m_detector_timer);
+static bool m_detector_timer_created = false;
+static bool m_detector_timer_running = false;
+static volatile uint16_t m_detector_hf_hold = 0;
+static volatile uint16_t m_detector_lf_hold = 0;
+static uint32_t m_detector_hf_seen_last = 0;
+static uint32_t m_detector_lf_seen_last = 0;
 static int8_t m_detector_led_state = -1;  // -1 = not painted / must repaint
+
+static void detector_sample_handler(void *ctx) {
+    (void)ctx;
+    // HF: a new field event, or the event flag backed by the live field register
+    // (the register check stops a flag that missed its FIELD_LOST from sticking).
+    uint32_t hf_seen = g_detector_hf_seen;
+    bool hf_now = hf_seen != m_detector_hf_seen_last || (g_detector_hf_field && nrfx_nfct_field_check());
+    m_detector_hf_seen_last = hf_seen;
+    // LF: a new field event, or the flag the LF poll timer re-checks every 100 ms.
+    uint32_t lf_seen = g_detector_lf_seen;
+    bool lf_now = lf_seen != m_detector_lf_seen_last || g_detector_lf_field;
+    m_detector_lf_seen_last = lf_seen;
+
+    if (hf_now) {
+        m_detector_hf_hold = DETECTOR_HOLD_TICKS;
+    } else if (m_detector_hf_hold > 0) {
+        m_detector_hf_hold--;
+    }
+    if (lf_now) {
+        m_detector_lf_hold = DETECTOR_HOLD_TICKS;
+    } else if (m_detector_lf_hold > 0) {
+        m_detector_lf_hold--;
+    }
+}
+
+static void detector_timer_set(bool run) {
+    if (!m_detector_timer_created) {
+        if (app_timer_create(&m_detector_timer, APP_TIMER_MODE_REPEATED, detector_sample_handler) != NRF_SUCCESS) {
+            return;
+        }
+        m_detector_timer_created = true;
+    }
+    if (run == m_detector_timer_running) {
+        return;
+    }
+    if (run) {
+        m_detector_hf_hold = 0;
+        m_detector_lf_hold = 0;
+        m_detector_hf_seen_last = g_detector_hf_seen;
+        m_detector_lf_seen_last = g_detector_lf_seen;
+        // Count a field that is already up when the detector starts.
+        detector_sample_handler(NULL);
+        app_timer_start(m_detector_timer, APP_TIMER_TICKS(DETECTOR_SAMPLE_MS), NULL);
+    } else {
+        app_timer_stop(m_detector_timer);
+    }
+    m_detector_timer_running = run;
+}
 
 static bool detector_mode_active(void) {
     return get_device_mode() == DEVICE_MODE_TAG && tag_emulation_is_detector_slot() &&
@@ -1266,10 +1327,12 @@ static bool detector_mode_active(void) {
 static void detector_led_process(void) {
     if (!detector_mode_active()) {
         m_detector_led_state = -1;
+        detector_timer_set(false);
         return;
     }
-    bool hf = g_detector_hf_field;
-    bool lf = g_detector_lf_field;
+    detector_timer_set(true);
+    bool hf = m_detector_hf_hold > 0;
+    bool lf = m_detector_lf_hold > 0;
     int8_t state = (hf ? 1 : 0) | (lf ? 2 : 0);
     if (state == m_detector_led_state) {
         return;
@@ -1401,6 +1464,7 @@ int main(void) {
             detector_led_process();
         } else {
             m_detector_led_state = -1;
+            detector_timer_set(false);
             if (!m_is_field_on && !m_battery_status_display_active) {
                 blink_usb_led_status();
             }

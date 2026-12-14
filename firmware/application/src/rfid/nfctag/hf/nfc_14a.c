@@ -664,11 +664,18 @@ void nfc_tag_14a_event_callback(nrfx_nfct_evt_t const *p_event) {
             if (tag_emulation_is_detector_slot()) {
                 // Field detector: note the field, keep hardware auto-anticollision off and
                 // never enable RX, so the NFCT never transmits anything to the reader.
+                // Activation is still required: on nRF52840 the driver filters every later
+                // field event (including FIELD_LOST) until the NFCT is activated, which left
+                // the HF flag stuck on. With auto-anticollision off and RX never enabled the
+                // activated NFCT still never transmits.
                 g_detector_hf_field = true;
+                g_detector_hf_seen++;
 #if defined(NRF52833_XXAA) || defined(NRF52840_XXAA)
                 nrfx_nfct_autocolres_disable();
+                nrfx_nfct_state_force(NRFX_NFCT_STATE_ACTIVATED);
 #else
                 (*(uint32_t *)(0x4000559C)) |= (0x1UL);
+                NRF_NFCT->TASKS_ACTIVATE = 1;
 #endif
                 NRF_LOG_INFO("HF FIELD DETECTED (detector)");
                 break;
