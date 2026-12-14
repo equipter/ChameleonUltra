@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "app_timer.h"
 #include "bsp_delay.h"
 #include "fds_util.h"
 #include "nrf_gpio.h"
@@ -41,6 +42,30 @@ static tag_specific_type_t m_tag_type = TAG_TYPE_UNDEFINED;
 const nrfx_pwm_t m_broadcast = NRFX_PWM_INSTANCE(0);
 const nrf_pwm_sequence_t *m_pwm_seq = NULL;
 
+// Field detector slot: poll timer that watches for the LF field going away.
+APP_TIMER_DEF(m_lf_detect_timer);
+static bool m_lf_detect_timer_created = false;
+#define LF_DETECT_POLL_MS 100
+
+bool is_lf_field_exists(void);
+
+static void lf_detect_poll_handler(void *ctx) {
+    (void)ctx;
+    if (!g_detector_lf_field) {
+        return;
+    }
+    if (!is_lf_field_exists()) {
+        app_timer_stop(m_lf_detect_timer);
+        g_detector_lf_field = false;
+        m_is_lf_emulating = false;
+        g_is_tag_emulating = false;
+        // is_lf_field_exists() re-enabled LPCOMP; re-arm the UP interrupt for the next field.
+        NRF_LPCOMP->INTENSET = LPCOMP_INTENSET_UP_Msk;
+        sleep_timer_start(SLEEP_DELAY_MS_FIELD_125KHZ_LOST);
+        NRF_LOG_INFO("LF FIELD LOST (detector)");
+    }
+}
+
 static void lf_field_lost(void) {
     // Open the incident interruption, so that the next event can be in and out normally
     g_is_tag_emulating = false;  // Reset the flag in the emulation
@@ -78,6 +103,21 @@ static void lpcomp_event_handler(nrf_lpcomp_event_t event) {
     }
 
     sleep_timer_stop();  // turn off dormant delay
+
+    if (tag_emulation_is_detector_slot()) {
+        // Field detector: never broadcast an ID, just flag the field and poll for its loss.
+        nrfx_lpcomp_disable();
+        m_is_lf_emulating = true;
+        g_is_tag_emulating = true;
+        g_usb_led_marquee_enable = false;
+        g_detector_lf_field = true;
+        if (m_lf_detect_timer_created) {
+            app_timer_start(m_lf_detect_timer, APP_TIMER_TICKS(LF_DETECT_POLL_MS), NULL);
+        }
+        NRF_LOG_INFO("LF FIELD DETECTED (detector)");
+        return;
+    }
+
     // Disable LPCOMP during emulation — LF_RSSI fluctuates during load
     // modulation and would trigger spurious DOWN events with DETECT_CROSS.
     // Field-loss is checked periodically via EVT_END_SEQ0 in pwm_handler.
@@ -175,6 +215,11 @@ static void lf_sense_enable(void) {
         sd_clock_hfclk_is_running(&hfclk_running);
     }
 
+    if (!m_lf_detect_timer_created) {
+        APP_ERROR_CHECK(app_timer_create(&m_lf_detect_timer, APP_TIMER_MODE_REPEATED, lf_detect_poll_handler));
+        m_lf_detect_timer_created = true;
+    }
+
     lpcomp_init();
     pwm_init();  // use precise hardware pwm to broadcast card id
     if (is_lf_field_exists()) {
@@ -183,6 +228,10 @@ static void lf_sense_enable(void) {
 }
 
 static void lf_sense_disable(void) {
+    if (m_lf_detect_timer_created) {
+        app_timer_stop(m_lf_detect_timer);
+    }
+    g_detector_lf_field = false;
     nrfx_pwm_uninit(&m_broadcast);
     nrfx_lpcomp_uninit();
     m_pwm_seq = NULL;

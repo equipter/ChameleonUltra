@@ -35,6 +35,8 @@ typedef enum {
     SettingsButtonShowBattery = 4U,
     // Toggle NFC field generator on/off (Ultra only, must be in reader mode)
     SettingsButtonNfcFieldGenerator = 5U,
+    // Auto-detect any supported LF card and clone it into the active slot (LF side only)
+    SettingsButtonCloneLfAuto = 6U,
 } settings_button_function_t;
 
 typedef struct ALIGN_U32 {

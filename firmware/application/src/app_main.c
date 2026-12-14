@@ -164,34 +164,6 @@ static void gpio_te_init(void) {
     APP_ERROR_CHECK(err_code);
 }
 
-#if defined(PROJECT_CHAMELEON_ULTRA)
-static void field_generator_rainbow_loop(void) {
-    static uint8_t color_index = 0;
-    static uint32_t last_update = 0;
-
-    if (!m_is_field_on) return;
-
-    uint32_t now = app_timer_cnt_get();
-
-    if (app_timer_cnt_diff_compute(now, last_update) < APP_TIMER_TICKS(100)) {
-        return;
-    }
-    last_update = now;
-
-    // Rainbow colors
-    const uint8_t colors[] = {RGB_RED, RGB_YELLOW, RGB_GREEN, RGB_CYAN, RGB_BLUE, RGB_MAGENTA};
-
-    set_slot_light_color(colors[color_index]);
-    uint32_t *led_pins = hw_get_led_array();
-
-    // Light up all LEDs with current color
-    for (int i = 0; i < RGB_LIST_NUM; i++) {
-        nrf_gpio_pin_set(led_pins[i]);
-    }
-
-    color_index = (color_index + 1) % 6;
-}
-#endif
 
 /**@brief Button Matrix Events
  */
@@ -966,6 +938,86 @@ static void btn_fn_copy_ic_uid(void) {
     }
 }
 
+// Number of full detection rounds for the auto LF clone button action.
+#define LF_AUTO_CLONE_ATTEMPTS 3
+
+// Try every supported LF reader; on a hit, switch the active slot's LF side to the detected
+// type, copy the ID in, enable LF emulation and persist it. HF data is never touched.
+static void btn_fn_clone_lf_auto(void) {
+    uint8_t slot = tag_emulation_get_slot();
+    bool is_in_reader_mode = get_device_mode() == DEVICE_MODE_READER;
+    if (!is_in_reader_mode) {
+        reader_mode_enter();
+    }
+    // Let the LF reader power rail settle; scanning immediately (within a few ms)
+    // reads during the reader warm-up dead zone and reliably misses.
+    bsp_delay_ms(150);
+
+    uint8_t id_buffer[2 + LF_EM410X_ELECTRA_TAG_ID_SIZE + 3] = {0x00};  // >= 16 bytes for every reader
+    uint8_t *data = id_buffer;
+    size_t size = 0;
+    tag_specific_type_t type = TAG_TYPE_UNDEFINED;
+    const char *nick = NULL;
+
+    // Hand-held placement is marginal, so one 500ms pass per type often misses even
+    // when a card is present. Retry the whole detection a few rounds, stopping as
+    // soon as any supported LF tag decodes (a well-placed card still returns at once).
+    for (uint8_t attempt = 0; attempt < LF_AUTO_CLONE_ATTEMPTS && type == TAG_TYPE_UNDEFINED; attempt++) {
+        if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_em410x(id_buffer) == STATUS_LF_TAG_OK) {
+            type = ((id_buffer[0] << 8) | id_buffer[1]) == TAG_TYPE_EM410X_ELECTRA ? TAG_TYPE_EM410X_ELECTRA : TAG_TYPE_EM410X;
+            size = (type == TAG_TYPE_EM410X_ELECTRA) ? LF_EM410X_ELECTRA_TAG_ID_SIZE : LF_EM410X_TAG_ID_SIZE;
+            data = id_buffer + 2;  // skip tag type prefix
+            nick = "cloned EM410x";
+        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_hidprox(id_buffer, 0) == STATUS_LF_TAG_OK) {
+            type = TAG_TYPE_HID_PROX, size = LF_HIDPROX_TAG_ID_SIZE, nick = "cloned HID Prox";
+        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_ioprox(id_buffer, 0) == STATUS_LF_TAG_OK) {
+            type = TAG_TYPE_IOPROX, size = LF_IOPROX_TAG_ID_SIZE, nick = "cloned ioProx";
+        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_paradox(id_buffer) == STATUS_LF_TAG_OK) {
+            type = TAG_TYPE_PARADOX, size = LF_PARADOX_TAG_ID_SIZE, nick = "cloned Paradox";
+        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_pac(id_buffer) == STATUS_LF_TAG_OK) {
+            type = TAG_TYPE_PAC, size = LF_PAC_TAG_ID_SIZE, nick = "cloned PAC";
+        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_viking(id_buffer) == STATUS_LF_TAG_OK) {
+            type = TAG_TYPE_VIKING, size = LF_VIKING_TAG_ID_SIZE, nick = "cloned Viking";
+        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_jablotron(id_buffer) == STATUS_LF_TAG_OK) {
+            type = TAG_TYPE_JABLOTRON, size = LF_JABLOTRON_TAG_ID_SIZE, nick = "cloned Jablotron";
+        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_pyramid(id_buffer) == STATUS_LF_TAG_OK) {
+            type = TAG_TYPE_FARPOINTE_PYRAMID, size = LF_PYRAMID_TAG_ID_SIZE, nick = "cloned Pyramid";
+        }
+    }
+
+    bool ok = false;
+    if (type != TAG_TYPE_UNDEFINED) {
+        tag_emulation_change_type(slot, type);
+        tag_data_buffer_t *buffer = get_buffer_by_tag_type(type);
+        if (buffer != NULL && buffer->length >= size) {
+            memcpy(buffer->buffer, data, size);
+            tag_emulation_load_by_buffer(type, false);
+            tag_emulation_slot_set_enable(slot, TAG_SENSE_LF, true);
+            tag_emulation_save();
+
+            uint8_t nick_buffer[36] = {0x00};
+            nick_buffer[0] = strlen(nick);
+            memcpy(nick_buffer + 1, nick, nick_buffer[0]);
+            fds_slot_record_map_t map_info;
+            get_fds_map_by_slot_sense_type_for_nick(slot, TAG_SENSE_LF, &map_info);
+            fds_write_sync(map_info.id, map_info.key, sizeof(nick_buffer), nick_buffer);
+            ok = true;
+            NRF_LOG_INFO("Offline LF auto-clone: type %d", type);
+        }
+    }
+
+    if (!is_in_reader_mode) {
+        tag_mode_enter();
+    }
+
+    if (ok) {
+        offline_status_ok();
+    } else {
+        NRF_LOG_INFO("Offline LF auto-clone: no supported LF tag found");
+        offline_status_error();
+    }
+}
+
 #endif
 
 /**@brief Execute the corresponding logic based on the functional settings of the buttons.
@@ -983,11 +1035,17 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
         case SettingsButtonCloneIcUid:
             btn_fn_copy_ic_uid();
             break;
+        case SettingsButtonCloneLfAuto:
+            btn_fn_clone_lf_auto();
+            break;
         case SettingsButtonNfcFieldGenerator:
             if (!m_is_field_on) {
                 // Initialize reader hardware if not already in reader mode
                 device_mode_t current_mode = get_device_mode();
                 if (current_mode != DEVICE_MODE_READER) {
+                    // Pause HF/LF emulation: our own field otherwise trips the LF field detector,
+                    // whose field-lost handler keeps switching the white field LED off.
+                    tag_emulation_sense_end();
                     // Temporarily init reader hardware just for the field
                     nrf_gpio_cfg_output(READER_POWER);
                     nrf_gpio_pin_set(READER_POWER);     // reader power enable
@@ -1003,12 +1061,17 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
                 m_is_field_on = true;
                 NRF_LOG_INFO("NFC field ON");
 
-                // Set initial rainbow state
-                set_slot_light_color(RGB_RED);
+                // Slot LEDs off; only the white field LED stays on while the field is active.
+                // Stop any PWM marquee (it overrides GPIO) and turn off the RGB colour lines.
+                rgb_marquee_stop();
+                nrf_gpio_pin_set(LED_R);
+                nrf_gpio_pin_set(LED_G);
+                nrf_gpio_pin_set(LED_B);
                 uint32_t *led_pins = hw_get_led_array();
                 for (int i = 0; i < RGB_LIST_NUM; i++) {
-                    nrf_gpio_pin_set(led_pins[i]);
+                    nrf_gpio_pin_clear(led_pins[i]);
                 }
+                TAG_FIELD_LED_ON();
 
                 // Stop sleep timer while field is active
                 NRF_LOG_INFO("Stopping sleep timer for field generator");
@@ -1025,9 +1088,14 @@ static void run_button_function_by_settings(settings_button_function_t sbf) {
                     pcd_14a_reader_uninit();
                     nrf_gpio_pin_clear(READER_POWER);   // reader power disable
                     nrf_gpio_pin_set(HF_ANT_SEL);       // hf ant switch back to tag mode
+                    // let the field die down before re-arming emulation (same as tag_mode_enter)
+                    bsp_delay_ms(60);
+                    tag_emulation_sense_run();
                 }
 
                 // Restore normal LED
+                TAG_FIELD_LED_OFF();
+                set_slot_light_color(get_color_by_slot(tag_emulation_get_slot()));
                 light_up_by_slot();
 
                 // Restart sleep timer
@@ -1079,6 +1147,46 @@ static void button_press_process(void) {
         if (!m_is_field_on) {
             sleep_timer_start(SLEEP_DELAY_MS_BUTTON_CLICK);
         }
+    }
+}
+
+// Field detector slot LED: LF = blue, HF = red, both = green, no field = white.
+// Field flags are set from interrupt context; the LEDs are only painted here.
+static int8_t m_detector_led_state = -1;  // -1 = not painted / must repaint
+
+static bool detector_mode_active(void) {
+    return get_device_mode() == DEVICE_MODE_TAG && tag_emulation_is_detector_slot() &&
+           !m_is_field_on && !m_battery_status_display_active;
+}
+
+static void detector_led_process(void) {
+    if (!detector_mode_active()) {
+        m_detector_led_state = -1;
+        return;
+    }
+    bool hf = g_detector_hf_field;
+    bool lf = g_detector_lf_field;
+    int8_t state = (hf ? 1 : 0) | (lf ? 2 : 0);
+    if (state == m_detector_led_state) {
+        return;
+    }
+    m_detector_led_state = state;
+
+    chameleon_rgb_type_t color = RGB_WHITE;
+    if (hf && lf) {
+        color = RGB_GREEN;
+    } else if (hf) {
+        color = RGB_RED;
+    } else if (lf) {
+        color = RGB_BLUE;
+    }
+    rgb_marquee_stop();
+    set_slot_light_color(color);
+    light_up_by_slot();
+    if (hf || lf) {
+        TAG_FIELD_LED_ON();
+    } else {
+        TAG_FIELD_LED_OFF();
     }
 }
 
@@ -1179,16 +1287,19 @@ int main(void) {
         // Button event process
         button_press_process();
 
-#if defined(PROJECT_CHAMELEON_ULTRA)
-        // Field generator rainbow animation
-        if (!m_battery_status_display_active) {
-            field_generator_rainbow_loop();
+        // Keep the white field LED solid while the field generator is on
+        if (m_is_field_on) {
+            TAG_FIELD_LED_ON();
         }
-#endif
 
-        // Led blink at usb status (only if field generator is off)
-        if (!m_is_field_on && !m_battery_status_display_active) {
-            blink_usb_led_status();
+        // Field detector slot paints its own LEDs; otherwise normal USB status blink
+        if (detector_mode_active()) {
+            detector_led_process();
+        } else {
+            m_detector_led_state = -1;
+            if (!m_is_field_on && !m_battery_status_display_active) {
+                blink_usb_led_status();
+            }
         }
 
         // Data pack process

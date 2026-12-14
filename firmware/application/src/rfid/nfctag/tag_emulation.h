@@ -102,6 +102,13 @@ tag_data_buffer_t *get_buffer_by_tag_type(tag_specific_type_t type);
 void tag_emulation_set_slot(uint8_t index);
 // Get the card slot currently used
 uint8_t tag_emulation_get_slot(void);
+
+// Field detector slot (0-based): when active in tag mode the device never answers a
+// reader, it only senses HF/LF fields and shows them on the slot LED.
+#define TAG_DETECTOR_SLOT 7
+bool tag_emulation_is_detector_slot(void);
+extern volatile bool g_detector_hf_field;
+extern volatile bool g_detector_lf_field;
 // Switch the card slot to control whether the passing parameter control is closed during the switching period to listen to
 void tag_emulation_change_slot(uint8_t index, bool sense_disable);
 // Get the card slot to enable the state

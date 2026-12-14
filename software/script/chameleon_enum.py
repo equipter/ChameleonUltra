@@ -621,6 +621,7 @@ class ButtonPressFunction(enum.IntEnum):
     CLONE = 3
     BATTERY = 4
     FIELDGEN = 5
+    CLONE_LF = 6
 
     def __str__(self):
         if self == ButtonPressFunction.NONE:
@@ -635,6 +636,8 @@ class ButtonPressFunction(enum.IntEnum):
             return "Show Battery Level"
         elif self == ButtonPressFunction.FIELDGEN:
             return "Toggle NFC Field Generator"
+        elif self == ButtonPressFunction.CLONE_LF:
+            return "Auto-detect any LF card and clone it into the current slot"
         return "None"
 
 
