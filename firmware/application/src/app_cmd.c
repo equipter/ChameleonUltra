@@ -1495,6 +1495,59 @@ static data_frame_tx_t *cmd_processor_paradox_get_emu_id(uint16_t cmd, uint16_t 
     return data_frame_make(cmd, STATUS_SUCCESS, LF_PARADOX_TAG_ID_SIZE, buffer->buffer);
 }
 
+// Raw frame size for the new raw-frame LF types; 0 if the type is not one of them.
+static uint16_t lf_raw_emu_size(tag_specific_type_t t) {
+    switch (t) {
+        case TAG_TYPE_GALLAGHER: return LF_GALLAGHER_TAG_ID_SIZE;
+        case TAG_TYPE_SECURAKEY: return LF_SECURAKEY_TAG_ID_SIZE;
+        case TAG_TYPE_FDXB:      return LF_FDXB_TAG_ID_SIZE;
+        case TAG_TYPE_GPROXII:   return LF_GPROXII_TAG_ID_SIZE;
+        case TAG_TYPE_NEDAP:     return LF_NEDAP_TAG_ID_SIZE;
+        case TAG_TYPE_PRESCO:    return LF_PRESCO_TAG_ID_SIZE;
+        case TAG_TYPE_VISA2000:  return LF_VISA2000_TAG_ID_SIZE;
+        case TAG_TYPE_NORALSY:   return LF_NORALSY_TAG_ID_SIZE;
+        case TAG_TYPE_AWID:      return LF_AWID_TAG_ID_SIZE;
+        case TAG_TYPE_DESTRON:   return LF_DESTRON_TAG_ID_SIZE;
+        default:                 return 0;
+    }
+}
+
+// Set the active slot's raw-frame LF emulation data (payload = full on-air frame, MSB-first).
+static data_frame_tx_t *cmd_processor_lf_raw_set_emu_data(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    uint16_t sz = lf_raw_emu_size(tag_types.tag_lf);
+    if (sz == 0 || length != sz) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(tag_types.tag_lf);
+    if (buffer == NULL || buffer->length < sz) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    memcpy(buffer->buffer, data, sz);
+    tag_emulation_load_by_buffer(tag_types.tag_lf, false);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
+// Get the active slot's raw-frame LF emulation data; response = [type_hi, type_lo, frame...].
+static data_frame_tx_t *cmd_processor_lf_raw_get_emu_data(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    tag_slot_specific_type_t tag_types;
+    tag_emulation_get_specific_types_by_slot(tag_emulation_get_slot(), &tag_types);
+    uint16_t sz = lf_raw_emu_size(tag_types.tag_lf);
+    if (sz == 0) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    tag_data_buffer_t *buffer = get_buffer_by_tag_type(tag_types.tag_lf);
+    if (buffer == NULL) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    uint8_t resp[2 + 16] = {0x00};
+    resp[0] = (uint8_t)(tag_types.tag_lf >> 8);
+    resp[1] = (uint8_t)(tag_types.tag_lf);
+    memcpy(resp + 2, buffer->buffer, sz);
+    return data_frame_make(cmd, STATUS_SUCCESS, 2 + sz, resp);
+}
+
 static data_frame_tx_t *cmd_processor_viking_set_emu_id(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
     if (length != LF_VIKING_TAG_ID_SIZE) {
         return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
@@ -3429,6 +3482,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_JABLOTRON_GET_EMU_ID,           NULL,                      cmd_processor_jablotron_get_emu_id,          NULL                   },
     {    DATA_CMD_PARADOX_SET_EMU_ID,             NULL,                      cmd_processor_paradox_set_emu_id,             NULL                   },
     {    DATA_CMD_PARADOX_GET_EMU_ID,             NULL,                      cmd_processor_paradox_get_emu_id,             NULL                   },
+    {    DATA_CMD_LF_RAW_SET_EMU_DATA,            NULL,                      cmd_processor_lf_raw_set_emu_data,            NULL                   },
+    {    DATA_CMD_LF_RAW_GET_EMU_DATA,            NULL,                      cmd_processor_lf_raw_get_emu_data,            NULL                   },
     {    DATA_CMD_IDTECK_SET_EMU_ID,              NULL,                      cmd_processor_idteck_set_emu_id,             NULL                   },
     {    DATA_CMD_IDTECK_GET_EMU_ID,              NULL,                      cmd_processor_idteck_get_emu_id,             NULL                   },
 

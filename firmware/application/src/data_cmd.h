@@ -214,6 +214,11 @@
 #define DATA_CMD_IDTECK_GET_EMU_ID              (5013)
 #define DATA_CMD_PARADOX_SET_EMU_ID             (5014)
 #define DATA_CMD_PARADOX_GET_EMU_ID             (5015)
+// Generic raw-frame LF emulation data for the active slot's LF type (Gallagher,
+// Securakey, FDX-B, gProxII, Nedap, Presco, Visa2000, Noralsy, AWID, Destron).
+// The payload is the full on-air frame, MSB-first (ceil(bits/8) bytes).
+#define DATA_CMD_LF_RAW_SET_EMU_DATA            (5016)
+#define DATA_CMD_LF_RAW_GET_EMU_DATA            (5017)
 
 #define DATA_CMD_EM4X05_SCAN                    (3030)
 #define DATA_CMD_EM4X05_READSNIFF               (3032)

@@ -1249,6 +1249,31 @@ class ChameleonCMD:
         return resp
 
     @expect_response(Status.SUCCESS)
+    def lf_raw_set_emu_data(self, data: bytes):
+        """
+        Set the raw on-air frame for the active slot's LF type, for the raw-frame
+        formats (Gallagher, Securakey, FDX-B, gProxII, Nedap, Presco, Visa2000,
+        Noralsy, AWID, Destron). The device validates the length against the
+        active slot's LF type, so set the slot type first.
+
+        :param data: full on-air frame, MSB-first (12 bytes for 96-bit, 16 for 128-bit)
+        """
+        return self.device.send_cmd_sync(Command.LF_RAW_SET_EMU_DATA, bytes(data))
+
+    @expect_response(Status.SUCCESS)
+    def lf_raw_get_emu_data(self):
+        """
+        Get the raw on-air frame for the active slot's LF type (raw-frame formats).
+
+        :return: dict with 'tag_type' (TagSpecificType) and 'frame' (bytes)
+        """
+        resp = self.device.send_cmd_sync(Command.LF_RAW_GET_EMU_DATA)
+        if resp.status == Status.SUCCESS and len(resp.data) >= 2:
+            tag_type = TagSpecificType(int.from_bytes(resp.data[:2], byteorder="big"))
+            resp.parsed = {"tag_type": tag_type, "frame": resp.data[2:]}
+        return resp
+
+    @expect_response(Status.SUCCESS)
     def idteck_set_emu_id(self, id: bytes):
         """
         Set the 64-bit IDTECK frame emulated on the active slot.

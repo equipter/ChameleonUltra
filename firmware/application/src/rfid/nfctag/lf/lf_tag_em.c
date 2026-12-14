@@ -17,6 +17,16 @@
 #include "protocols/pac.h"
 #include "protocols/paradox.h"
 #include "protocols/pyramid.h"
+#include "protocols/gallagher.h"
+#include "protocols/securakey.h"
+#include "protocols/visa2000.h"
+#include "protocols/noralsy.h"
+#include "protocols/presco.h"
+#include "protocols/fdxb.h"
+#include "protocols/gproxii.h"
+#include "protocols/nedap.h"
+#include "protocols/awid.h"
+#include "protocols/destron.h"
 #include "protocols/viking.h"
 #include "syssleep.h"
 #include "tag_emulation.h"
@@ -358,6 +368,96 @@ int lf_tag_data_loadcb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
         return LF_PYRAMID_TAG_ID_SIZE;
     }
 
+    if (type == TAG_TYPE_GALLAGHER && buffer->length >= LF_GALLAGHER_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = gallagher.alloc();
+        m_pwm_seq = gallagher.modulator(codec, buffer->buffer);
+        gallagher.free(codec);
+        NRF_LOG_INFO("load lf gallagher data finish.");
+        return LF_GALLAGHER_TAG_ID_SIZE;
+    }
+
+    if (type == TAG_TYPE_SECURAKEY && buffer->length >= LF_SECURAKEY_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = securakey.alloc();
+        m_pwm_seq = securakey.modulator(codec, buffer->buffer);
+        securakey.free(codec);
+        NRF_LOG_INFO("load lf securakey data finish.");
+        return LF_SECURAKEY_TAG_ID_SIZE;
+    }
+
+    if (type == TAG_TYPE_VISA2000 && buffer->length >= LF_VISA2000_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = visa2000.alloc();
+        m_pwm_seq = visa2000.modulator(codec, buffer->buffer);
+        visa2000.free(codec);
+        NRF_LOG_INFO("load lf visa2000 data finish.");
+        return LF_VISA2000_TAG_ID_SIZE;
+    }
+
+    if (type == TAG_TYPE_NORALSY && buffer->length >= LF_NORALSY_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = noralsy.alloc();
+        m_pwm_seq = noralsy.modulator(codec, buffer->buffer);
+        noralsy.free(codec);
+        NRF_LOG_INFO("load lf noralsy data finish.");
+        return LF_NORALSY_TAG_ID_SIZE;
+    }
+
+    if (type == TAG_TYPE_PRESCO && buffer->length >= LF_PRESCO_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = presco.alloc();
+        m_pwm_seq = presco.modulator(codec, buffer->buffer);
+        presco.free(codec);
+        NRF_LOG_INFO("load lf presco data finish.");
+        return LF_PRESCO_TAG_ID_SIZE;
+    }
+
+    if (type == TAG_TYPE_FDXB && buffer->length >= LF_FDXB_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = fdxb.alloc();
+        m_pwm_seq = fdxb.modulator(codec, buffer->buffer);
+        fdxb.free(codec);
+        NRF_LOG_INFO("load lf fdxb data finish.");
+        return LF_FDXB_TAG_ID_SIZE;
+    }
+
+    if (type == TAG_TYPE_GPROXII && buffer->length >= LF_GPROXII_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = gproxii.alloc();
+        m_pwm_seq = gproxii.modulator(codec, buffer->buffer);
+        gproxii.free(codec);
+        NRF_LOG_INFO("load lf gproxii data finish.");
+        return LF_GPROXII_TAG_ID_SIZE;
+    }
+
+    if (type == TAG_TYPE_NEDAP && buffer->length >= LF_NEDAP_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = nedap.alloc();
+        m_pwm_seq = nedap.modulator(codec, buffer->buffer);
+        nedap.free(codec);
+        NRF_LOG_INFO("load lf nedap data finish.");
+        return LF_NEDAP_TAG_ID_SIZE;
+    }
+
+    if (type == TAG_TYPE_AWID && buffer->length >= LF_AWID_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = awid.alloc();
+        m_pwm_seq = awid.modulator(codec, buffer->buffer);
+        awid.free(codec);
+        NRF_LOG_INFO("load lf awid data finish.");
+        return LF_AWID_TAG_ID_SIZE;
+    }
+
+    if (type == TAG_TYPE_DESTRON && buffer->length >= LF_DESTRON_TAG_ID_SIZE) {
+        m_tag_type = type;
+        void *codec = destron.alloc();
+        m_pwm_seq = destron.modulator(codec, buffer->buffer);
+        destron.free(codec);
+        NRF_LOG_INFO("load lf destron data finish.");
+        return LF_DESTRON_TAG_ID_SIZE;
+    }
+
     NRF_LOG_ERROR("no valid data exists in buffer for tag type: %d.", type);
     return 0;
 }
@@ -541,5 +641,87 @@ bool lf_tag_pyramid_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
         0x00, 0x01, 0x01, 0x4A, 0x3E, 0x01, 0x01, 0x01,
         0x01, 0x01, 0x01, 0x4A, 0xE3, 0x5E, 0x7F, 0x4F,
     };
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+
+// ---- Auto-added raw-frame LF formats (read+emulate): save/factory callbacks ----
+int lf_tag_gallagher_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_GALLAGHER ? LF_GALLAGHER_TAG_ID_SIZE : 0;
+}
+bool lf_tag_gallagher_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_GALLAGHER_TAG_ID_SIZE] = {0};
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+int lf_tag_securakey_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_SECURAKEY ? LF_SECURAKEY_TAG_ID_SIZE : 0;
+}
+bool lf_tag_securakey_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_SECURAKEY_TAG_ID_SIZE] = {0};
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+int lf_tag_visa2000_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_VISA2000 ? LF_VISA2000_TAG_ID_SIZE : 0;
+}
+bool lf_tag_visa2000_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_VISA2000_TAG_ID_SIZE] = {0};
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+int lf_tag_noralsy_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_NORALSY ? LF_NORALSY_TAG_ID_SIZE : 0;
+}
+bool lf_tag_noralsy_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_NORALSY_TAG_ID_SIZE] = {0};
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+int lf_tag_presco_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_PRESCO ? LF_PRESCO_TAG_ID_SIZE : 0;
+}
+bool lf_tag_presco_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_PRESCO_TAG_ID_SIZE] = {0};
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+int lf_tag_fdxb_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_FDXB ? LF_FDXB_TAG_ID_SIZE : 0;
+}
+bool lf_tag_fdxb_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_FDXB_TAG_ID_SIZE] = {0};
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+int lf_tag_gproxii_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_GPROXII ? LF_GPROXII_TAG_ID_SIZE : 0;
+}
+bool lf_tag_gproxii_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_GPROXII_TAG_ID_SIZE] = {0};
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+int lf_tag_nedap_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_NEDAP ? LF_NEDAP_TAG_ID_SIZE : 0;
+}
+bool lf_tag_nedap_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_NEDAP_TAG_ID_SIZE] = {0};
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+int lf_tag_awid_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_AWID ? LF_AWID_TAG_ID_SIZE : 0;
+}
+bool lf_tag_awid_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_AWID_TAG_ID_SIZE] = {0};
+    return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
+}
+int lf_tag_destron_data_savecb(tag_specific_type_t type, tag_data_buffer_t *buffer) {
+    return m_tag_type == TAG_TYPE_DESTRON ? LF_DESTRON_TAG_ID_SIZE : 0;
+}
+bool lf_tag_destron_data_factory(uint8_t slot, tag_specific_type_t tag_type) {
+    // Placeholder raw frame; a real card is cloned over this via the clone-LF button or CLI.
+    uint8_t tag_id[LF_DESTRON_TAG_ID_SIZE] = {0};
     return lf_tag_data_factory(slot, tag_type, tag_id, sizeof(tag_id));
 }

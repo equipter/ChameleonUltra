@@ -84,6 +84,69 @@ When **slot 8** is selected in normal (tag) mode, the Chameleon stops being a cr
 
 ---
 
+## 4. Extra LF formats (read + emulation)
+
+Ten more 125 kHz tag-talk-first formats were added, reusing the three demod/modulation
+engines the firmware already proves on hardware (ASK/Manchester edge-decode, ASK/biphase
+edge-decode, and FSK2a Goertzel). Each stores the **raw on-air frame** (MSB-first) and the
+emulator replays it bit-for-bit, so read and emulate are exact inverses.
+
+| Format | Modulation | Bits | Type name (CLI) | Notes |
+|---|---|---|---|---|
+| Gallagher | ASK/Manchester RF/32 | 96 | `Gallagher` | CRC-8 checked |
+| Securakey | ASK/Manchester RF/40 | 96 | `Securakey` | marker + length checks (no public checksum) |
+| Visa2000 | ASK/Manchester RF/64 | 96 | `Visa2000` | parity checked; **STT not handled** |
+| Noralsy | ASK/Manchester RF/32 | 96 | `Noralsy` | nibble-XOR checks; **STT not handled** |
+| Presco | ASK/Manchester RF/32 | 128 | `Presco` | no checksum; needs repeated frame |
+| FDX-B | ASK/biphase RF/32 | 128 | `FDXB` | CRC-16 checked (animal) |
+| Guard gProxII | ASK/biphase RF/64 | 96 | `gProxII` | preamble + spacer checks |
+| Nedap | ASK/biphase RF/64 | 128 | `Nedap` | full parity + CRC-16 validation (128-bit only) |
+| AWID | FSK2a RF/50 | 96 | `AWID` | per-group odd parity |
+| Destron | FSK2a RF/50 | 96 | `Destron` | Manchester + parity (animal) |
+
+### Verification status — please read
+
+- **Emulation (replaying a frame you already have) is the higher-confidence half.** It's
+  deterministic raw-frame replay built on the proven Viking/Jablotron/Pyramid PWM patterns.
+- **Reading/cloning each format is implemented but NOT yet validated against real cards.** The
+  demodulators were ported from the Proxmark3 source, and they compile and run without resetting
+  the device, but no new format has been confirmed end-to-end on a physical tag. Treat each as
+  "should work, needs a field test." Known specifics:
+  - **Visa2000 / Noralsy**: their start/stop-bit (STT) framing is not decoded. They may fail to
+    read real cards even though emulation is fine.
+  - **Destron / gProxII**: FSK/biphase polarity was derived from the Proxmark source, not a tag.
+    If one won't read, the fix is a one-line polarity flip in its decoder + modulator.
+  - **FDX-B / Nedap**: CRCs were ported but not run against a known-good tag.
+- The pre-existing formats (EM410x, HID, ioProx, Paradox, PAC, Viking, Jablotron, Pyramid) are
+  unchanged.
+
+### Excluded formats (can't work on this hardware)
+
+- **PSK** (Indala, Motorola, NexWatch, Keri-MS, Trovan): the tag-side ADC is envelope-filtered, so
+  subcarrier phase can't be recovered to read. (Emulate-only, like IDTECK.)
+- **134.2 kHz** (TI, FDX-A): the antenna/PWM is fixed at 125 kHz.
+- **ICT (224-bit), COTAG (RF/768)**: exceed the 20-byte LF slot buffer / impractical capture time.
+- **Hitag, T5577, EM4305, EM4x50, Paxton (Hitag2)**: reader-talk-first / auth / bidirectional.
+
+### Using them
+
+**Clone (hold-B button):** the "clone any LF into current slot" action now tries all 18 formats.
+It loops over every type indefinitely, retrying if a card is missed on the first pass, and only
+stops when it clones a tag **or you press either button** to cancel. The watchdog is fed before
+every individual scan, so a long search never resets the device.
+
+**Assign manually over USB CLI** (set the slot type, then write the raw frame, MSB-first):
+
+```
+hw slot type -t AWID          # set active slot's LF type (any name from the table)
+lf raw econfig --data 01aa55aa55aa55aa55aa55a5   # write the on-air frame (12B 96-bit / 16B 128-bit)
+lf raw econfig                # no --data: read back the current frame
+hw slot store                 # persist to flash
+```
+
+The raw frame is the full on-air bitstream including preamble. `lf raw econfig` works for any of
+the ten formats above; the device validates the byte length against the slot's current LF type.
+
 ## Files touched
 
 - `firmware/application/src/app_main.c`: LF auto-clone, field generator LEDs and emulation pause, detector LED painting.
@@ -92,3 +155,14 @@ When **slot 8** is selected in normal (tag) mode, the Chameleon stops being a cr
 - `firmware/application/src/rfid/nfctag/hf/nfc_14a.c`: in detector mode, HF field sensing without ever responding.
 - `firmware/application/src/rfid/nfctag/lf/lf_tag_em.c`: in detector mode, LF field sensing with no broadcast, plus polling for when the field goes away.
 - `software/script/chameleon_enum.py`: `ButtonPressFunction.CLONE_LF = 6`, so the CLI can set it.
+- LF format pack (§4):
+  - `firmware/application/src/rfid/nfctag/lf/protocols/{gallagher,securakey,visa2000,noralsy,presco,fdxb,gproxii,nedap,awid,destron}.c/.h`: the ten new codecs (raw-frame decode + replay).
+  - `firmware/application/src/rfid/reader/lf/lf_{…}_data.c`: the matching readers (edge-capture for ASK, SAADC for FSK).
+  - `firmware/application/src/rfid/nfctag/tag_base_type.h`: new `TAG_TYPE_*` IDs + LF type list.
+  - `firmware/application/src/rfid/nfctag/lf/lf_tag_em.{c,h}`: load/save/factory callbacks + raw sizes.
+  - `firmware/application/src/rfid/nfctag/tag_emulation.c`: tag-type map entries.
+  - `firmware/application/src/rfid/reader/lf/lf_reader_main.{c,h}`: `scan_*` wrappers.
+  - `firmware/application/src/app_main.c`: clone auto-detect loops over all formats until found/cancelled.
+  - `firmware/application/src/app_cmd.c` + `data_cmd.h`: generic `LF_RAW_SET/GET_EMU_DATA` commands.
+  - `firmware/application/Makefile`: new source files.
+  - `software/script/chameleon_enum.py`, `chameleon_cmd.py`, `chameleon_cli_unit.py`: CLI types, methods and the `lf raw econfig` command.

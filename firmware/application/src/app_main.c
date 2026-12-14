@@ -811,6 +811,56 @@ static void btn_fn_copy_lf(uint8_t slot, tag_specific_type_t type) {
             size = LF_JABLOTRON_TAG_ID_SIZE;
             data = id_buffer;
             break;
+        case TAG_TYPE_FDXB:
+            status = scan_fdxb(id_buffer);
+            size = LF_FDXB_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_NEDAP:
+            status = scan_nedap(id_buffer);
+            size = LF_NEDAP_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_GPROXII:
+            status = scan_gproxii(id_buffer);
+            size = LF_GPROXII_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_GALLAGHER:
+            status = scan_gallagher(id_buffer);
+            size = LF_GALLAGHER_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_SECURAKEY:
+            status = scan_securakey(id_buffer);
+            size = LF_SECURAKEY_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_VISA2000:
+            status = scan_visa2000(id_buffer);
+            size = LF_VISA2000_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_NORALSY:
+            status = scan_noralsy(id_buffer);
+            size = LF_NORALSY_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_PRESCO:
+            status = scan_presco(id_buffer);
+            size = LF_PRESCO_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_AWID:
+            status = scan_awid(id_buffer);
+            size = LF_AWID_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
+        case TAG_TYPE_DESTRON:
+            status = scan_destron(id_buffer);
+            size = LF_DESTRON_TAG_ID_SIZE;
+            data = id_buffer;
+            break;
         default:
             NRF_LOG_ERROR("Unsupported LF tag type")
             offline_status_error();
@@ -938,11 +988,51 @@ static void btn_fn_copy_ic_uid(void) {
     }
 }
 
-// Number of full detection rounds for the auto LF clone button action.
-#define LF_AUTO_CLONE_ATTEMPTS 3
+// Auto LF clone: scanners with a uniform uint8_t scan(uint8_t*) signature.
+// EM410x is handled separately below because it reports its subtype via a 2-byte prefix.
+static uint8_t scan_hidprox_auto(uint8_t *b) { return scan_hidprox(b, 0); }
+static uint8_t scan_ioprox_auto(uint8_t *b) { return scan_ioprox(b, 0); }
+
+typedef struct {
+    uint8_t (*scan)(uint8_t *);
+    tag_specific_type_t type;
+    size_t size;
+    const char *nick;
+} lf_auto_entry_t;
+
+// Strongest checksums first to reduce cross-format false positives.
+static const lf_auto_entry_t lf_auto_table[] = {
+    { scan_hidprox_auto, TAG_TYPE_HID_PROX,         LF_HIDPROX_TAG_ID_SIZE,   "cloned HID Prox" },
+    { scan_ioprox_auto,  TAG_TYPE_IOPROX,           LF_IOPROX_TAG_ID_SIZE,    "cloned ioProx" },
+    { scan_paradox,      TAG_TYPE_PARADOX,          LF_PARADOX_TAG_ID_SIZE,   "cloned Paradox" },
+    { scan_fdxb,         TAG_TYPE_FDXB,             LF_FDXB_TAG_ID_SIZE,      "cloned FDX-B" },
+    { scan_nedap,        TAG_TYPE_NEDAP,            LF_NEDAP_TAG_ID_SIZE,     "cloned Nedap" },
+    { scan_gproxii,      TAG_TYPE_GPROXII,          LF_GPROXII_TAG_ID_SIZE,   "cloned gProxII" },
+    { scan_pyramid,      TAG_TYPE_FARPOINTE_PYRAMID, LF_PYRAMID_TAG_ID_SIZE,  "cloned Pyramid" },
+    { scan_jablotron,    TAG_TYPE_JABLOTRON,        LF_JABLOTRON_TAG_ID_SIZE, "cloned Jablotron" },
+    { scan_viking,       TAG_TYPE_VIKING,           LF_VIKING_TAG_ID_SIZE,    "cloned Viking" },
+    { scan_pac,          TAG_TYPE_PAC,              LF_PAC_TAG_ID_SIZE,       "cloned PAC" },
+    { scan_gallagher,    TAG_TYPE_GALLAGHER,        LF_GALLAGHER_TAG_ID_SIZE, "cloned Gallagher" },
+    { scan_visa2000,     TAG_TYPE_VISA2000,         LF_VISA2000_TAG_ID_SIZE,  "cloned Visa2000" },
+    { scan_noralsy,      TAG_TYPE_NORALSY,          LF_NORALSY_TAG_ID_SIZE,   "cloned Noralsy" },
+    { scan_securakey,    TAG_TYPE_SECURAKEY,        LF_SECURAKEY_TAG_ID_SIZE, "cloned Securakey" },
+    { scan_presco,       TAG_TYPE_PRESCO,           LF_PRESCO_TAG_ID_SIZE,    "cloned Presco" },
+    { scan_awid,         TAG_TYPE_AWID,             LF_AWID_TAG_ID_SIZE,      "cloned AWID" },
+    { scan_destron,      TAG_TYPE_DESTRON,          LF_DESTRON_TAG_ID_SIZE,   "cloned Destron" },
+};
+
+// True if the user pressed either button to stop the clone loop.
+static bool clone_cancel_requested(void) {
+    return m_is_a_btn_press || m_is_b_btn_press || m_is_a_btn_release || m_is_b_btn_release;
+}
 
 // Try every supported LF reader; on a hit, switch the active slot's LF side to the detected
 // type, copy the ID in, enable LF emulation and persist it. HF data is never touched.
+//
+// The scan loops forever over all chip types until a tag is cloned or the user presses a
+// button to stop, so a card missed on the first pass is retried. The watchdog is fed before
+// every individual scan (each scan is well under the 5s WDT period), so a long search never
+// resets the device, and no chip type is skipped within a round.
 static void btn_fn_clone_lf_auto(void) {
     uint8_t slot = tag_emulation_get_slot();
     bool is_in_reader_mode = get_device_mode() == DEVICE_MODE_READER;
@@ -959,30 +1049,44 @@ static void btn_fn_clone_lf_auto(void) {
     tag_specific_type_t type = TAG_TYPE_UNDEFINED;
     const char *nick = NULL;
 
-    // Hand-held placement is marginal, so one 500ms pass per type often misses even
-    // when a card is present. Retry the whole detection a few rounds, stopping as
-    // soon as any supported LF tag decodes (a well-placed card still returns at once).
-    for (uint8_t attempt = 0; attempt < LF_AUTO_CLONE_ATTEMPTS && type == TAG_TYPE_UNDEFINED; attempt++) {
-        if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_em410x(id_buffer) == STATUS_LF_TAG_OK) {
+    // Establish a clean button baseline; the long-press that launched this is still flagged
+    // (cleared by button_press_process after we return), so ignore it and treat any NEW press
+    // during the loop as a stop request.
+    m_is_a_btn_press = m_is_b_btn_press = false;
+    m_is_a_btn_release = m_is_b_btn_release = false;
+    bool cancelled = false;
+
+    while (type == TAG_TYPE_UNDEFINED && !cancelled) {
+        // EM410x first (reports EM410x vs Electra via a 2-byte type prefix).
+        memset(id_buffer, 0, sizeof(id_buffer));
+        bsp_wdt_feed();
+        if (scan_em410x(id_buffer) == STATUS_LF_TAG_OK) {
             type = ((id_buffer[0] << 8) | id_buffer[1]) == TAG_TYPE_EM410X_ELECTRA ? TAG_TYPE_EM410X_ELECTRA : TAG_TYPE_EM410X;
             size = (type == TAG_TYPE_EM410X_ELECTRA) ? LF_EM410X_ELECTRA_TAG_ID_SIZE : LF_EM410X_TAG_ID_SIZE;
             data = id_buffer + 2;  // skip tag type prefix
             nick = "cloned EM410x";
-        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_hidprox(id_buffer, 0) == STATUS_LF_TAG_OK) {
-            type = TAG_TYPE_HID_PROX, size = LF_HIDPROX_TAG_ID_SIZE, nick = "cloned HID Prox";
-        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_ioprox(id_buffer, 0) == STATUS_LF_TAG_OK) {
-            type = TAG_TYPE_IOPROX, size = LF_IOPROX_TAG_ID_SIZE, nick = "cloned ioProx";
-        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_paradox(id_buffer) == STATUS_LF_TAG_OK) {
-            type = TAG_TYPE_PARADOX, size = LF_PARADOX_TAG_ID_SIZE, nick = "cloned Paradox";
-        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_pac(id_buffer) == STATUS_LF_TAG_OK) {
-            type = TAG_TYPE_PAC, size = LF_PAC_TAG_ID_SIZE, nick = "cloned PAC";
-        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_viking(id_buffer) == STATUS_LF_TAG_OK) {
-            type = TAG_TYPE_VIKING, size = LF_VIKING_TAG_ID_SIZE, nick = "cloned Viking";
-        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_jablotron(id_buffer) == STATUS_LF_TAG_OK) {
-            type = TAG_TYPE_JABLOTRON, size = LF_JABLOTRON_TAG_ID_SIZE, nick = "cloned Jablotron";
-        } else if (memset(id_buffer, 0, sizeof(id_buffer)), bsp_wdt_feed(), scan_pyramid(id_buffer) == STATUS_LF_TAG_OK) {
-            type = TAG_TYPE_FARPOINTE_PYRAMID, size = LF_PYRAMID_TAG_ID_SIZE, nick = "cloned Pyramid";
+            break;
         }
+        if (clone_cancel_requested()) { cancelled = true; break; }
+
+        for (size_t i = 0; i < ARRAY_SIZE(lf_auto_table); i++) {
+            memset(id_buffer, 0, sizeof(id_buffer));
+            bsp_wdt_feed();
+            if (lf_auto_table[i].scan(id_buffer) == STATUS_LF_TAG_OK) {
+                type = lf_auto_table[i].type;
+                size = lf_auto_table[i].size;
+                data = id_buffer;
+                nick = lf_auto_table[i].nick;
+                break;
+            }
+            if (clone_cancel_requested()) { cancelled = true; break; }
+        }
+    }
+
+    // Consume the stop press so it does not trigger another button action after we return.
+    if (cancelled) {
+        m_is_a_btn_press = m_is_b_btn_press = false;
+        m_is_a_btn_release = m_is_b_btn_release = false;
     }
 
     bool ok = false;

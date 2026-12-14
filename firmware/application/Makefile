@@ -49,6 +49,16 @@ SRC_FILES += \
   $(PROJ_DIR)/rfid/nfctag/lf/protocols/wiegand.c \
   $(PROJ_DIR)/rfid/nfctag/lf/protocols/idteck.c \
   $(PROJ_DIR)/rfid/nfctag/lf/protocols/pyramid.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/gallagher.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/securakey.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/visa2000.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/noralsy.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/presco.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/fdxb.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/gproxii.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/nedap.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/awid.c \
+  $(PROJ_DIR)/rfid/nfctag/lf/protocols/destron.c \
   $(PROJ_DIR)/utils/dataframe.c \
   $(PROJ_DIR)/utils/battery_health.c \
   $(PROJ_DIR)/utils/delayed_reset.c \
@@ -366,6 +376,16 @@ ifeq	(${CURRENT_DEVICE_TYPE}, ${CHAMELEON_ULTRA})
     $(PROJ_DIR)/rfid/reader/lf/lf_viking_data.c \
     $(PROJ_DIR)/rfid/reader/lf/lf_jablotron_data.c \
     $(PROJ_DIR)/rfid/reader/lf/lf_pyramid_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_gallagher_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_securakey_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_visa2000_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_noralsy_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_presco_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_fdxb_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_gproxii_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_nedap_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_awid_data.c \
+    $(PROJ_DIR)/rfid/reader/lf/lf_destron_data.c \
 
   INC_FOLDERS +=\
     ${PROJ_DIR}/rfid/reader/ \

@@ -16,6 +16,16 @@
 #include "protocols/paradox.h"
 #include "protocols/viking.h"
 #include "protocols/pyramid.h"
+#include "protocols/gallagher.h"
+#include "protocols/securakey.h"
+#include "protocols/visa2000.h"
+#include "protocols/noralsy.h"
+#include "protocols/presco.h"
+#include "protocols/fdxb.h"
+#include "protocols/gproxii.h"
+#include "protocols/nedap.h"
+#include "protocols/awid.h"
+#include "protocols/destron.h"
 
 #define NRF_LOG_MODULE_NAME lf_main
 #include "nrf_log.h"
@@ -312,3 +322,35 @@ uint8_t lf_t55xx_write_block(uint8_t block, uint32_t word, uint32_t passwd, bool
     return STATUS_LF_TAG_OK;
 }
 #endif
+
+// ---- Auto-added raw-frame LF format scanners ----
+uint8_t scan_gallagher(uint8_t *data) {
+    return gallagher_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}
+uint8_t scan_securakey(uint8_t *data) {
+    return securakey_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}
+uint8_t scan_visa2000(uint8_t *data) {
+    return visa2000_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}
+uint8_t scan_noralsy(uint8_t *data) {
+    return noralsy_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}
+uint8_t scan_presco(uint8_t *data) {
+    return presco_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}
+uint8_t scan_fdxb(uint8_t *data) {
+    return fdxb_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}
+uint8_t scan_gproxii(uint8_t *data) {
+    return gproxii_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}
+uint8_t scan_nedap(uint8_t *data) {
+    return nedap_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}
+uint8_t scan_awid(uint8_t *data) {
+    return awid_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}
+uint8_t scan_destron(uint8_t *data) {
+    return destron_read(data, g_timeout_readem_ms) ? STATUS_LF_TAG_OK : STATUS_LF_TAG_NO_FOUND;
+}

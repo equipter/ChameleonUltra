@@ -977,6 +977,7 @@ lf_jablotron = lf.subgroup("jablotron", "Jablotron commands")
 lf_generic = lf.subgroup("generic", "Generic commands")
 lf_idteck = lf.subgroup("idteck", "IDTECK commands")
 lf_pyramid = lf.subgroup("pyramid", "Farpointe/Pyramid commands")
+lf_raw = lf.subgroup("raw", "Raw-frame LF formats (Gallagher, Securakey, FDX-B, gProxII, Nedap, Presco, Visa2000, Noralsy, AWID, Destron)")
 
 
 @root.command("clear")
@@ -7387,6 +7388,55 @@ class LFVikingEconfig(SlotIndexArgsAndGoUnit, LFVikingIdArgsUnit):
             response = self.cmd.viking_get_emu_id()
             print(" - Get Viking tag id success.")
             print(f"ID: {response.hex().upper()}")
+
+
+LF_RAW_FRAME_SIZES = {
+    TagSpecificType.Gallagher: 12,
+    TagSpecificType.Securakey: 12,
+    TagSpecificType.FDXB: 16,
+    TagSpecificType.gProxII: 12,
+    TagSpecificType.Nedap: 16,
+    TagSpecificType.Presco: 16,
+    TagSpecificType.Visa2000: 12,
+    TagSpecificType.Noralsy: 12,
+    TagSpecificType.AWID: 12,
+    TagSpecificType.Destron: 12,
+}
+
+
+@lf_raw.command("econfig")
+class LFRawEconfig(DeviceRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Get or set the raw on-air frame (MSB-first hex) for the active slot's LF type, "
+            "for the raw-frame formats. Set the slot type first with 'hw slot type'. "
+            "With no --data, reads the current frame."
+        )
+        parser.add_argument("--data", type=str, required=False,
+                            help="Full on-air frame as hex (12 bytes for 96-bit, 16 for 128-bit formats)")
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        slotinfo = self.cmd.get_slot_info()
+        selected = SlotNumber.from_fw(self.cmd.get_active_slot())
+        lf_tag_type = TagSpecificType(slotinfo[selected - 1]["lf"])
+        if lf_tag_type not in LF_RAW_FRAME_SIZES:
+            print(f"{color_string((CR, 'ERROR'))}: Active slot LF type ({lf_tag_type}) is not a raw-frame format. "
+                  f"Set it first, e.g. 'hw slot type -t {TagSpecificType.AWID.name}'.")
+            return
+        if args.data is not None:
+            data = bytes.fromhex(args.data)
+            expected = LF_RAW_FRAME_SIZES[lf_tag_type]
+            if len(data) != expected:
+                print(f"{color_string((CR, 'ERROR'))}: {lf_tag_type} expects {expected} bytes, got {len(data)}.")
+                return
+            self.cmd.lf_raw_set_emu_data(data)
+            print(f" - Set {lf_tag_type} raw frame success.")
+        else:
+            resp = self.cmd.lf_raw_get_emu_data()
+            print(f" - {resp['tag_type']} raw frame:")
+            print(f"   {color_string((CG, resp['frame'].hex().upper()))}")
 
 
 @lf_jablotron.command("read")

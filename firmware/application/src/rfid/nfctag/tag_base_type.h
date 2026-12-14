@@ -39,18 +39,21 @@ typedef enum {
     TAG_TYPE_EM410X_32,
     TAG_TYPE_EM410X_64,
     TAG_TYPE_EM410X_ELECTRA,
-    // FDX-B
-    // securakey
-    // gallagher
+    // ASK/Manchester & ASK/biphase access + animal formats (read + emulation)
+    TAG_TYPE_GALLAGHER = 140,   // ASK/Manchester, RF/32, 96-bit
+    TAG_TYPE_SECURAKEY = 141,   // ASK/Manchester, RF/40, 96-bit
+    TAG_TYPE_FDXB = 142,        // ASK/biphase,    RF/32, 128-bit (animal)
+    TAG_TYPE_GPROXII = 143,     // ASK/biphase,    RF/64, 96-bit  (Guard gProxII)
+    TAG_TYPE_NEDAP = 144,       // ASK/biphase,    RF/64, 128-bit
     // PAC/Stanley
     TAG_TYPE_PAC = 150,
-    // Presco
-    // Visa2000
+    TAG_TYPE_PRESCO = 161,      // ASK/Manchester, RF/32, 128-bit
     // Viking
     TAG_TYPE_VIKING = 170,
-    // Noralsy
+    TAG_TYPE_VISA2000 = 172,    // ASK/Manchester, RF/64, 96-bit
     // Jablotron
     TAG_TYPE_JABLOTRON = 180,
+    TAG_TYPE_NORALSY = 182,     // ASK/Manchester, RF/32, 96-bit
 
     //////// FSK Tag-Talk-First   200
     TAG_TYPE_HID_PROX = 200,
@@ -58,7 +61,8 @@ typedef enum {
     // Farpointe / Pyramid (FSK2a, RF/50) — read + emulation
     TAG_TYPE_FARPOINTE_PYRAMID,
     TAG_TYPE_PARADOX = 203,
-    // AWID
+    TAG_TYPE_AWID = 210,        // FSK2a, RF/50, 96-bit
+    TAG_TYPE_DESTRON = 211,     // FSK2a, RF/50, 96-bit (animal)
 
     //////// PSK Tag-Talk-First   300
     // Indala
@@ -114,7 +118,8 @@ typedef enum {
     }
 
 #define TAG_SPECIFIC_TYPE_LF_VALUES \
-    TAG_TYPE_EM410X, TAG_TYPE_EM410X_ELECTRA, TAG_TYPE_PAC, TAG_TYPE_HID_PROX, TAG_TYPE_IOPROX, TAG_TYPE_FARPOINTE_PYRAMID, TAG_TYPE_PARADOX, TAG_TYPE_VIKING, TAG_TYPE_JABLOTRON, TAG_TYPE_IDTECK
+    TAG_TYPE_EM410X, TAG_TYPE_EM410X_ELECTRA, TAG_TYPE_PAC, TAG_TYPE_HID_PROX, TAG_TYPE_IOPROX, TAG_TYPE_FARPOINTE_PYRAMID, TAG_TYPE_PARADOX, TAG_TYPE_VIKING, TAG_TYPE_JABLOTRON, TAG_TYPE_IDTECK, \
+    TAG_TYPE_GALLAGHER, TAG_TYPE_SECURAKEY, TAG_TYPE_FDXB, TAG_TYPE_GPROXII, TAG_TYPE_NEDAP, TAG_TYPE_PRESCO, TAG_TYPE_VISA2000, TAG_TYPE_NORALSY, TAG_TYPE_AWID, TAG_TYPE_DESTRON
 
 // Tag types that use PSK1 modulation for emulation. These require the PWM
 // base clock to be set to 1MHz (see lf_tag_em.c pwm_init) so the 16us

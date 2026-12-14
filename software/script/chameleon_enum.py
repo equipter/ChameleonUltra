@@ -189,6 +189,8 @@ class Command(enum.IntEnum):
     IDTECK_GET_EMU_ID = 5013
     PARADOX_SET_EMU_ID = 5014
     PARADOX_GET_EMU_ID = 5015
+    LF_RAW_SET_EMU_DATA = 5016
+    LF_RAW_GET_EMU_DATA = 5017
     EM4X05_SCAN = 3030
     EM4X05_READSNIFF = 3032
     LF_SNIFF = 3031
@@ -321,23 +323,26 @@ class TagSpecificType(enum.IntEnum):
     EM410X_32 = 102
     EM410X_64 = 103
     EM410X_ELECTRA = 104
-    # FDX-B
-    # securakey
-    # gallagher
+    Gallagher = 140
+    Securakey = 141
+    FDXB = 142
+    gProxII = 143
+    Nedap = 144
     # PAC/Stanley
     PAC = 150
-    # Presco
-    # Visa2000
+    Presco = 161
     Viking = 170
-    # Noralsy
+    Visa2000 = 172
     Jablotron = 180
+    Noralsy = 182
 
     # FSK Tag-Talk-First      200
     HIDProx = 200
     ioProx = 201
     Pyramid = 202
-    # AWID
     Paradox = 203
+    AWID = 210
+    Destron = 211
 
     # PSK Tag-Talk-First      300
     # Indala
@@ -435,6 +440,26 @@ class TagSpecificType(enum.IntEnum):
             return "Jablotron"
         elif self == TagSpecificType.IDTECK:
             return "IDTECK"
+        elif self == TagSpecificType.Gallagher:
+            return "Gallagher"
+        elif self == TagSpecificType.Securakey:
+            return "Securakey"
+        elif self == TagSpecificType.FDXB:
+            return "FDX-B"
+        elif self == TagSpecificType.gProxII:
+            return "Guard gProxII"
+        elif self == TagSpecificType.Nedap:
+            return "Nedap"
+        elif self == TagSpecificType.Presco:
+            return "Presco"
+        elif self == TagSpecificType.Visa2000:
+            return "Visa2000"
+        elif self == TagSpecificType.Noralsy:
+            return "Noralsy"
+        elif self == TagSpecificType.AWID:
+            return "AWID"
+        elif self == TagSpecificType.Destron:
+            return "Destron"
         elif self == TagSpecificType.MIFARE_Mini:
             return "Mifare Mini"
         elif self == TagSpecificType.MIFARE_1024:
