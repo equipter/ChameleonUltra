@@ -69,6 +69,15 @@ When the **detector slot** (slot 8 by default; set it with `hw settings detector
 | HF (13.56 MHz) | **Red** | On |
 | LF + HF | **Green** | On |
 
+- **LF field-strength meter (LED bar).** On top of the band colour, the detector shows how
+  *strong* the LF field is as a bar: it lights more of the 8 slot LEDs (in the band colour) the
+  stronger the 125 kHz field — a reader-aiming / antenna-proximity aid. The reading comes from
+  the LF antenna's peak-detector envelope on `LF_RSSI` (P0.02 = SAADC AIN0), sampled on the
+  existing detector timer and smoothed. HF has **no** amplitude available on the nRF52840 NFCT
+  (only field present/absent), so HF stays the single red indicator; LF-only shows a blue bar,
+  LF+HF a green bar, idle/HF-only keep the original single-LED behaviour. The raw counts are
+  readable with `hw settings detector --read` to calibrate the two thresholds
+  (`DETECTOR_LF_RSSI_FLOOR`/`CEIL` in `app_main.c`), which are first-guess estimates until bench-tuned.
 - **Live sampling with a 3-second memory:** both bands are sampled every 0.1 s. A band counts as present while it has been seen in the last **3 seconds**. After that it's forgotten. So the colour shows what's in range *now*: go from an HF reader to an LF reader and it shows green briefly, then blue within about 3 s. Take it out of every field and it goes back to white within about 3 s. The hold also keeps pulsing low-power readers (which only switch their field on every few hundred ms) from flickering.
 - **Fixed: "HF stuck on".** Before this, once HF had been seen, the detector kept thinking it was there. A later LF-only field showed green instead of blue, and no field at all showed red instead of white. The cause: on the nRF52840 the NFC driver ignores every field event, including "field lost", until the NFC block is activated, and the detector never activated it. Now it activates (still with auto-anticollision off and receive never enabled, so it still never answers). The HF reading is also double-checked against the chip's live field-present register every sample, so a missed "field lost" can't make it stick again.
 - **What it can tell apart:** LF vs HF only. It can't measure the exact frequency, so a 134 kHz reader will most likely show as LF.
@@ -219,3 +228,9 @@ length against the slot's current LF type.
   - `firmware/application/src/rfid/nfctag/tag_emulation.{c,h}`: `tag_emulation_is_detector_slot()` / `tag_emulation_get_detector_slot()` read the setting; the hardcoded `TAG_DETECTOR_SLOT` macro is gone.
   - `firmware/application/src/app_cmd.c` + `data_cmd.h`: `GET/SET_DETECTOR_SLOT` commands (1045/1046).
   - `software/script/chameleon_enum.py`, `chameleon_cmd.py`, `chameleon_cli_unit.py`: `hw settings detector` command.
+
+- LF field-strength meter (§3):
+  - `firmware/application/src/ble_main.c/.h`: 2nd SAADC channel on `LF_RSSI`/AIN0 and `lf_rssi_adc_sample()` (single-shot, guarded against the reader's SAADC use).
+  - `firmware/application/src/app_main.c`: sample + smooth LF strength in the detector timer, paint a 1–8 LED bar, and `detector_get_field_strength()` readout.
+  - `firmware/application/src/app_cmd.c` + `data_cmd.h`: `GET_FIELD_STRENGTH` command (1049) for calibration.
+  - `software/script/chameleon_enum.py`, `chameleon_cmd.py`, `chameleon_cli_unit.py`: `hw settings detector --read` readout.

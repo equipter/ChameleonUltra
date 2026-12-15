@@ -2154,6 +2154,22 @@ class ChameleonCMD:
         """
         return self.device.send_cmd_sync(Command.SET_DETECTOR_SLOT, struct.pack("!B", slot))
 
+    def get_field_strength(self):
+        """
+        Read the field-detector's live readings (calibration aid for the LF meter).
+        Returns dict: hf_present, lf_present, lf_level (0-8), lf_rssi (raw SAADC counts).
+        """
+        resp = self.device.send_cmd_sync(Command.GET_FIELD_STRENGTH)
+        if resp.status == Status.SUCCESS:
+            hf, lf, level, rssi = struct.unpack("!BBBH", resp.data)
+            resp.parsed = {
+                "hf_present": hf,
+                "lf_present": lf,
+                "lf_level": level,
+                "lf_rssi": rssi,
+            }
+        return resp
+
     def seos_read_emu_data(self):
         resp = self.device.send_cmd_sync(Command.SEOS_READ_EMU_DATA, None)
         resp.parsed = {}

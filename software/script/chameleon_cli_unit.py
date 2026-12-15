@@ -8334,10 +8334,23 @@ class HWSettingsDetectorSlot(DeviceRequiredUnit):
             action="store_true",
             help="Disable the detector (every slot behaves like upstream)",
         )
+        parser.add_argument(
+            "--read",
+            action="store_true",
+            help="Read the detector's live field readings (LF strength-meter calibration aid)",
+        )
         return parser
 
     def on_exec(self, args: argparse.Namespace):
         DISABLED = 0xFF
+        if args.read:
+            r = self.cmd.get_field_strength().parsed
+            print("Field detector live readings:")
+            print(f"  HF present : {'yes' if r['hf_present'] else 'no'} (no amplitude on this chip)")
+            print(f"  LF present : {'yes' if r['lf_present'] else 'no'}")
+            print(f"  LF bar     : {r['lf_level']} / 8")
+            print(f"  LF raw RSSI: {r['lf_rssi']} (SAADC counts; for tuning FLOOR/CEIL)")
+            return
         if args.disable and args.slot is not None:
             print(color_string((CR, "Error: give either --slot or --disable, not both.")))
             return

@@ -68,6 +68,9 @@ NRF_LOG_MODULE_REGISTER();
 #define ADC_RES_12BIT                  16383 //!< Maximum digital value for 14-bit ADC conversion.
 #define ADC_PRE_SCALING_COMPENSATION   12    //!< The ADC is configured to use VDD with 1/3 prescaling as input. And hence the result of conversion is to be multiplied by 3 to get the actual value of the battery voltage.
 #define ADC_CHANNEL                    0
+// Field-detector LF strength meter: 2nd SAADC channel reads the LF_RSSI envelope
+// (P0.02 = AIN0, the 125 kHz antenna peak detector) alongside the battery channel.
+#define LF_RSSI_ADC_CHANNEL            1
 #define ADC_BUF_SIZE                   2048
 #define ADC_BUF_COUNT                  2
 
@@ -728,6 +731,14 @@ static void adc_configure(void) {
     nrf_saadc_channel_config_t ch = NRFX_SAADC_DEFAULT_CHANNEL_CONFIG_SE(BAT_SENSE);
     err_code = nrfx_saadc_channel_init(ADC_CHANNEL, &ch);
     APP_ERROR_CHECK(err_code);
+
+    // Field-detector LF strength meter: digitise the LF_RSSI peak-detector envelope.
+    // LF_RSSI_PIN is P0.02 = AIN0 on both Ultra and Lite. Single-shot reads via
+    // nrfx_saadc_sample_convert(LF_RSSI_ADC_CHANNEL,...) leave the battery channel intact.
+    nrf_saadc_channel_config_t lf_ch = NRFX_SAADC_DEFAULT_CHANNEL_CONFIG_SE(NRF_SAADC_INPUT_AIN0);
+    lf_ch.acq_time = NRF_SAADC_ACQTIME_10US;
+    err_code = nrfx_saadc_channel_init(LF_RSSI_ADC_CHANNEL, &lf_ch);
+    APP_ERROR_CHECK(err_code);
 }
 
 /**@brief Function for handling the Battery measurement timer timeout.
@@ -801,6 +812,21 @@ void ble_slave_init(void) {
     advertising_init();                 // Broadcast parameter initialization
     conn_params_init();                 // Connection parameter initialization
     peer_manager_init();                // Peer manager Initialization
+}
+
+// Field-detector LF strength: single-shot read of the LF_RSSI envelope (AIN0).
+// Returns raw SAADC counts (>=0), or -1 if the SAADC is busy/owned by the reader.
+// Safe from the priority-6 detector app-timer: same priority as the battery sampler,
+// so the two serialise and never nest.
+int16_t lf_rssi_adc_sample(void) {
+    if (m_lf_adc_callback != NULL) {
+        return -1;  // reader owns the SAADC (continuous PWM-driven sampling)
+    }
+    nrf_saadc_value_t v = 0;
+    if (nrfx_saadc_sample_convert(LF_RSSI_ADC_CHANNEL, &v) != NRFX_SUCCESS) {
+        return -1;
+    }
+    return v < 0 ? 0 : (int16_t)v;
 }
 
 void register_lf_adc_callback(lf_adc_callback_t cb) {

@@ -30,6 +30,7 @@
 extern void nfc_tag_14a_set_tx_sniff_cb(void (*cb)(const uint8_t *, uint16_t));
 extern void nfc_tag_14a_clear_tx_sniff_cb(void);
 extern void nfc_tag_14a_set_sniff_passive(bool passive);
+extern void detector_get_field_strength(uint8_t *hf, uint8_t *lf, uint8_t *lf_level, uint16_t *lf_rssi);
 #include "nfc_14a_4.h"
 
 #define NRF_LOG_MODULE_NAME app_cmd
@@ -190,6 +191,23 @@ static data_frame_tx_t *cmd_processor_get_battery_info_ex(uint16_t cmd, uint16_t
     payload.percent = percentage_batt_lvl;
     payload.condition = battery_health_to_code(
         battery_health_from_measurement(batt_lvl_in_milli_volts, percentage_batt_lvl));
+    return data_frame_make(cmd, STATUS_SUCCESS, sizeof(payload), (uint8_t *)&payload);
+}
+
+static data_frame_tx_t *cmd_processor_get_field_strength(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    struct {
+        uint8_t  hf_present;   // 0/1 (binary — NFCT has no amplitude)
+        uint8_t  lf_present;   // 0/1
+        uint8_t  lf_level;     // 0..8 bar height
+        uint16_t lf_rssi;      // smoothed raw SAADC counts (big-endian)
+    } PACKED payload;
+    uint8_t hf, lf, level;
+    uint16_t rssi;
+    detector_get_field_strength(&hf, &lf, &level, &rssi);
+    payload.hf_present = hf;
+    payload.lf_present = lf;
+    payload.lf_level   = level;
+    payload.lf_rssi    = U16HTONS(rssi);
     return data_frame_make(cmd, STATUS_SUCCESS, sizeof(payload), (uint8_t *)&payload);
 }
 
@@ -3387,6 +3405,7 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_SET_LONG_PRESS_THRESHOLD,     NULL,                        cmd_processor_set_long_press_threshold,      NULL                   },
     {    DATA_CMD_GET_DETECTOR_SLOT,            NULL,                        cmd_processor_get_detector_slot,             NULL                   },
     {    DATA_CMD_SET_DETECTOR_SLOT,            NULL,                        cmd_processor_set_detector_slot,             NULL                   },
+    {    DATA_CMD_GET_FIELD_STRENGTH,           NULL,                        cmd_processor_get_field_strength,            NULL                   },
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
 

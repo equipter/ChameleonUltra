@@ -22,4 +22,7 @@ void set_ble_connect_key(uint8_t *key);
 void register_lf_adc_callback(lf_adc_callback_t cb);
 void unregister_lf_adc_callback(void);
 
+// Field-detector LF strength meter: raw SAADC counts from LF_RSSI (AIN0), or -1 if busy.
+int16_t lf_rssi_adc_sample(void);
+
 #endif

@@ -1269,7 +1269,16 @@ static volatile uint16_t m_detector_hf_hold = 0;
 static volatile uint16_t m_detector_lf_hold = 0;
 static uint32_t m_detector_hf_seen_last = 0;
 static uint32_t m_detector_lf_seen_last = 0;
-static int8_t m_detector_led_state = -1;  // -1 = not painted / must repaint
+static int16_t m_detector_led_state = -1;  // -1 = not painted / must repaint (encodes band + bar level)
+
+// LF field-strength meter: the nRF52840 NFCT exposes no HF amplitude, so only LF drives the
+// bar. The LF_RSSI peak-detector envelope (AIN0) is sampled each tick while the LF field is
+// held, smoothed, and mapped to a 1..8 LED bar. FLOOR/CEIL are raw SAADC counts and need
+// bench tuning (weakest detectable field .. reader sweet spot).
+#define DETECTOR_LF_RSSI_FLOOR  400
+#define DETECTOR_LF_RSSI_CEIL   3600
+static volatile int32_t m_detector_lf_rssi  = 0;  // EMA of raw SAADC counts
+static volatile uint8_t m_detector_lf_level = 0;  // 0 = no field, else 1..8 bar height
 
 static void detector_sample_handler(void *ctx) {
     (void)ctx;
@@ -1292,6 +1301,24 @@ static void detector_sample_handler(void *ctx) {
         m_detector_lf_hold = DETECTOR_HOLD_TICKS;
     } else if (m_detector_lf_hold > 0) {
         m_detector_lf_hold--;
+    }
+
+    // LF field strength: sample the LF_RSSI envelope (AIN0) while the LF field is held and
+    // smooth it (EMA, alpha = 1/4) so the bar is steady as the device is moved. HF has no
+    // analog amplitude on this chip, so it contributes nothing here.
+    if (m_detector_lf_hold > 0) {
+        int16_t raw = lf_rssi_adc_sample();
+        if (raw >= 0) {
+            m_detector_lf_rssi += ((int32_t)raw - m_detector_lf_rssi) / 4;
+        }
+        int32_t v = m_detector_lf_rssi;
+        if (v < DETECTOR_LF_RSSI_FLOOR) v = DETECTOR_LF_RSSI_FLOOR;
+        if (v > DETECTOR_LF_RSSI_CEIL)  v = DETECTOR_LF_RSSI_CEIL;
+        m_detector_lf_level = 1 + (uint8_t)(((v - DETECTOR_LF_RSSI_FLOOR) * 7) /
+                                            (DETECTOR_LF_RSSI_CEIL - DETECTOR_LF_RSSI_FLOOR));
+    } else {
+        m_detector_lf_rssi  = 0;
+        m_detector_lf_level = 0;
     }
 }
 
@@ -1319,6 +1346,30 @@ static void detector_timer_set(bool run) {
     m_detector_timer_running = run;
 }
 
+// Light the first `level` (1..8) slot LEDs as a strength bar, in the colour already chosen by
+// set_slot_light_color(). The 8 slot LEDs share one RGB colour rail, so the bar is monochrome;
+// its *length* encodes LF field strength — a reader-aiming / antenna-proximity aid.
+static void detector_light_up_bar(uint8_t level) {
+    uint32_t *led_pins = hw_get_led_array();
+    if (level > RGB_LIST_NUM) level = RGB_LIST_NUM;
+    for (uint8_t i = 0; i < RGB_LIST_NUM; i++) {
+        if (i < level) {
+            nrf_gpio_pin_set(led_pins[i]);
+        } else {
+            nrf_gpio_pin_clear(led_pins[i]);
+        }
+    }
+}
+
+// Host readout for calibrating the LF strength meter (DATA_CMD_GET_FIELD_STRENGTH).
+void detector_get_field_strength(uint8_t *hf, uint8_t *lf, uint8_t *lf_level, uint16_t *lf_rssi) {
+    *hf       = m_detector_hf_hold > 0 ? 1 : 0;
+    *lf       = m_detector_lf_hold > 0 ? 1 : 0;
+    *lf_level = m_detector_lf_level;                 // 0..8
+    int32_t v = m_detector_lf_rssi;                  // smoothed raw SAADC counts
+    *lf_rssi  = v < 0 ? 0 : (v > 0xFFFF ? 0xFFFF : (uint16_t)v);
+}
+
 static bool detector_mode_active(void) {
     return get_device_mode() == DEVICE_MODE_TAG && tag_emulation_is_detector_slot() &&
            !m_is_field_on && !m_battery_status_display_active;
@@ -1333,7 +1384,9 @@ static void detector_led_process(void) {
     detector_timer_set(true);
     bool hf = m_detector_hf_hold > 0;
     bool lf = m_detector_lf_hold > 0;
-    int8_t state = (hf ? 1 : 0) | (lf ? 2 : 0);
+    uint8_t level = lf ? m_detector_lf_level : 0;  // LF strength drives the bar height
+    // Cache the band state AND the bar level so the bar repaints as the field strength changes.
+    int16_t state = (hf ? 1 : 0) | (lf ? 2 : 0) | ((int16_t)level << 2);
     if (state == m_detector_led_state) {
         return;
     }
@@ -1349,7 +1402,11 @@ static void detector_led_process(void) {
     }
     rgb_marquee_stop();
     set_slot_light_color(color);
-    light_up_by_slot();
+    if (lf && level > 0) {
+        detector_light_up_bar(level);  // LF present: show field strength as a 1..8 LED bar
+    } else {
+        light_up_by_slot();            // HF-only / idle: unchanged single-slot indicator
+    }
     if (hf || lf) {
         TAG_FIELD_LED_ON();
     } else {

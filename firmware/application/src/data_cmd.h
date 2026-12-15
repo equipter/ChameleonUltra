@@ -53,6 +53,8 @@
 #define DATA_CMD_GET_BATTERY_INFO_EX            (1043)
 #define DATA_CMD_GET_DETECTOR_SLOT              (1045)
 #define DATA_CMD_SET_DETECTOR_SLOT              (1046)
+#define DATA_CMD_GET_FIELD_STRENGTH             (1049)
+// 1050 reserved for a future field-strength command
 
 //
 // ******************************************************************
