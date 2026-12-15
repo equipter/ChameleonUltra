@@ -2137,6 +2137,23 @@ class ChameleonCMD:
         data = struct.pack("!H", duration)
         return self.device.send_cmd_sync(Command.SET_LONG_PRESS_THRESHOLD, data)
 
+    def get_detector_slot(self):
+        """
+        Get the field-detector slot (0-based index, 0xFF = disabled)
+        """
+        resp = self.device.send_cmd_sync(Command.GET_DETECTOR_SLOT)
+        if resp.status == Status.SUCCESS:
+            resp.parsed = resp.data[0]
+        return resp
+
+    @expect_response(Status.SUCCESS)
+    def set_detector_slot(self, slot: int):
+        """
+        Set the field-detector slot. 0-based index 0..7 selects the slot,
+        0xFF disables the detector so every slot behaves like upstream.
+        """
+        return self.device.send_cmd_sync(Command.SET_DETECTOR_SLOT, struct.pack("!B", slot))
+
     def seos_read_emu_data(self):
         resp = self.device.send_cmd_sync(Command.SEOS_READ_EMU_DATA, None)
         resp.parsed = {}

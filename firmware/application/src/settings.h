@@ -5,12 +5,16 @@
 
 #include "utils.h"
 
-#define SETTINGS_CURRENT_VERSION 7
+#define SETTINGS_CURRENT_VERSION 8
 #define SETTINGS_SLEEP_TIMEOUT_DEFAULT_S 8   // default wake timeout in seconds (matches SLEEP_DELAY_MS_BUTTON_WAKEUP)
 #define SETTINGS_SLEEP_TIMEOUT_MIN_S      5
 #define SETTINGS_SLEEP_TIMEOUT_MAX_S      60
 #define SETTINGS_LONG_PRESS_THRESHOLD_DEFAULT_MS 1000
 #define SETTINGS_LONG_PRESS_THRESHOLD_MIN_MS     200
+// Field-detector slot (add on version8). 0-based slot index that acts as the
+// field detector (never answers a reader, senses LF/HF on its LED). 0xFF = off.
+#define SETTINGS_DETECTOR_SLOT_DEFAULT  7      // 0-based: 7 = slot 8 (previous hardcoded value)
+#define SETTINGS_DETECTOR_SLOT_DISABLED 0xFF
 #define BLE_PAIRING_KEY_LEN 6
 #define DEFAULT_BLE_PAIRING_KEY "123456"  // length must == 6
 
@@ -64,6 +68,9 @@ typedef struct ALIGN_U32 {
     // 2 bytes (add on version7)
     uint16_t long_press_threshold; // long button press threshold in ms
 
+    // 1 byte (add on version8)
+    uint8_t detector_slot; // 0-based field-detector slot index, 0xFF = disabled
+
     /*
      * Warning !!!!!!!!!!!!!!!!!!!!!! <-------------
      * If you need to add settings,
@@ -94,4 +101,7 @@ void settings_init_sleep_timeout_config(void);
 uint16_t settings_get_long_press_threshold(void);
 void settings_set_long_press_threshold(uint16_t duration);
 void settings_init_long_press_threshold_config(void);
+uint8_t settings_get_detector_slot(void);
+void settings_set_detector_slot(uint8_t slot);
+void settings_init_detector_slot_config(void);
 #endif

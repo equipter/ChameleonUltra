@@ -63,6 +63,11 @@ void settings_init_long_press_threshold_config(void) {
     config.long_press_threshold = SETTINGS_LONG_PRESS_THRESHOLD_DEFAULT_MS;
 }
 
+// add on version8
+void settings_init_detector_slot_config(void) {
+    config.detector_slot = SETTINGS_DETECTOR_SLOT_DEFAULT;
+}
+
 void settings_init_config(void) {
     settings_update_version_for_config();
     config.animation_config = SettingsAnimationModeFull; // add on version1
@@ -72,6 +77,7 @@ void settings_init_config(void) {
     settings_init_ble_pairing_enable_config();
     settings_init_sleep_timeout_config();
     settings_init_long_press_threshold_config();
+    settings_init_detector_slot_config();
 }
 
 void settings_migrate(void) {
@@ -97,6 +103,9 @@ void settings_migrate(void) {
 
         case 6:
             settings_init_long_press_threshold_config();
+
+        case 7:
+            settings_init_detector_slot_config();
 
             /*
              * Add new migration steps ABOVE THIS COMMENT
@@ -327,4 +336,14 @@ void settings_set_long_press_threshold(uint16_t duration) {
         duration = SETTINGS_LONG_PRESS_THRESHOLD_MIN_MS;
     }
     config.long_press_threshold = duration;
+}
+
+uint8_t settings_get_detector_slot(void) {
+    return config.detector_slot;
+}
+
+void settings_set_detector_slot(uint8_t slot) {
+    // 0-based slot index (0..7) selects the detector slot; any other value
+    // (e.g. 0xFF) disables the detector so every slot behaves like upstream.
+    config.detector_slot = slot;
 }

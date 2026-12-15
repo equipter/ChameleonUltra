@@ -10,6 +10,7 @@
 #include "nfc_14a_4.h"
 #include "nfc_seos.h"
 #include "rgb_marquee.h"
+#include "settings.h"
 #include "tag_persistence.h"
 
 #define NRF_LOG_MODULE_NAME tag_emu
@@ -411,13 +412,19 @@ volatile bool g_detector_lf_field = false;
 volatile uint32_t g_detector_hf_seen = 0;
 volatile uint32_t g_detector_lf_seen = 0;
 
+uint8_t tag_emulation_get_detector_slot(void) {
+    return settings_get_detector_slot();
+}
+
 bool tag_emulation_is_detector_slot(void) {
-    return tag_emulation_get_slot() == TAG_DETECTOR_SLOT;
+    uint8_t detector = settings_get_detector_slot();
+    return detector < TAG_MAX_SLOT_NUM && tag_emulation_get_slot() == detector;
 }
 
 static void tag_emulation_sense_switch_all(bool enable) {
     uint8_t slot = tag_emulation_get_slot();
-    if (slot == TAG_DETECTOR_SLOT) {
+    uint8_t detector = settings_get_detector_slot();
+    if (detector < TAG_MAX_SLOT_NUM && slot == detector) {
         // Detector slot: always sense both fields, regardless of the slot's card config
         nfc_tag_14a_sense_switch(enable);
         lf_tag_125khz_sense_switch(enable);
@@ -443,13 +450,15 @@ static void tag_emulation_sense_switch_all(bool enable) {
  */
 void tag_emulation_sense_switch(tag_sense_type_t type, bool enable) {
     uint8_t slot = tag_emulation_get_slot();
+    uint8_t detector = settings_get_detector_slot();
+    bool is_detector = (detector < TAG_MAX_SLOT_NUM && slot == detector);
     // Check the parameters, not allowed to switch non -normal field
     switch (type) {
         case TAG_SENSE_NO:
             APP_ERROR_CHECK(NRF_ERROR_INVALID_PARAM);
             break;
         case TAG_SENSE_HF:
-            if (enable && (slot == TAG_DETECTOR_SLOT ||
+            if (enable && (is_detector ||
                            (slotConfig.slots[slot].enabled_hf && slotConfig.slots[slot].tag_hf != TAG_TYPE_UNDEFINED))) {
                 nfc_tag_14a_sense_switch(true);
             } else {
@@ -457,7 +466,7 @@ void tag_emulation_sense_switch(tag_sense_type_t type, bool enable) {
             }
             break;
         case TAG_SENSE_LF:
-            if (enable && (slot == TAG_DETECTOR_SLOT ||
+            if (enable && (is_detector ||
                            (slotConfig.slots[slot].enabled_lf && slotConfig.slots[slot].tag_lf != TAG_TYPE_UNDEFINED))) {
                 lf_tag_125khz_sense_switch(true);
             } else {

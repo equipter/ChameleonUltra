@@ -4,9 +4,12 @@ Changes in this fork on top of upstream ChameleonUltra v2.3.0. Everything here i
 
 | Feature | Where it lives | Can be changed without rebuilding? |
 |---|---|---|
-| LF auto-clone button action | A button function you assign | Yes: any button, short or long press |
+| LF auto-clone button action | A button function you assign | Yes: any button, short or long press (`hw settings btnpress`) |
 | Quiet NFC field generator | The existing "field generator" button function | Yes: any button, short or long press |
-| Field detector slot | Hardcoded to slot 8 | No: change one line and rebuild |
+| Field detector slot | A persisted setting | Yes: `hw settings detector -s <1-8>` / `--disable` (CLI, no rebuild) |
+| Extra LF formats | Per-format `econfig` CLI commands | Yes: assign to any slot with the card's own fields (CLI, no rebuild) |
+
+Everything is assignable from this repo's CLI (`software/script`, `python chameleon_cli_main.py`). See each section below for the exact commands.
 
 ---
 
@@ -52,12 +55,12 @@ The field generator itself comes from upstream: it toggles the 13.56 MHz HF read
 
 ---
 
-## 3. Field detector slot (slot 8)
+## 3. Field detector slot (default slot 8, CLI-assignable)
 
-When **slot 8** is selected in normal (tag) mode, the Chameleon stops being a credential and becomes a field detector:
+When the **detector slot** (slot 8 by default; set it with `hw settings detector`) is selected in normal (tag) mode, the Chameleon stops being a credential and becomes a field detector:
 
 - It **never answers a reader**: no HF response and no LF ID broadcast, so a reader sees nothing.
-- It senses which kind of reader field is present and shows it on slot 8's LED:
+- It senses which kind of reader field is present and shows it on the detector slot's LED:
 
 | Field present | Slot LED | White field LED |
 |---|---|---|
@@ -70,19 +73,28 @@ When **slot 8** is selected in normal (tag) mode, the Chameleon stops being a cr
 - **Fixed: "HF stuck on".** Before this, once HF had been seen, the detector kept thinking it was there. A later LF-only field showed green instead of blue, and no field at all showed red instead of white. The cause: on the nRF52840 the NFC driver ignores every field event, including "field lost", until the NFC block is activated, and the detector never activated it. Now it activates (still with auto-anticollision off and receive never enabled, so it still never answers). The HF reading is also double-checked against the chip's live field-present register every sample, so a missed "field lost" can't make it stick again.
 - **What it can tell apart:** LF vs HF only. It can't measure the exact frequency, so a 134 kHz reader will most likely show as LF.
 - **Range:** about the same as emulating a real card.
-- **What still works on slot 8:** the buttons (slot switching, field generator, LF clone). Whatever card data is stored in slot 8 is ignored while it's the detector.
+- **What still works on the detector slot:** the buttons (slot switching, field generator, LF clone). Whatever card data is stored in that slot is ignored while it's the detector.
 
 **Configurable states:**
 
-- **Only one slot, chosen at build time.** It can't be applied to an arbitrary slot from the CLI or the buttons. To use a different slot, change this line in `firmware/application/src/rfid/nfctag/tag_emulation.h` and rebuild:
+- **Any slot, assignable over the CLI (no rebuild).** The detector slot is a persisted
+  setting (`settings_data_t.detector_slot`, config version 8), so you pick which slot is the
+  detector, or turn it off entirely:
 
-  ```c
-  #define TAG_DETECTOR_SLOT 7   // 0-based: 7 = slot 8, 0 = slot 1
   ```
+  hw settings detector               # show the current detector slot
+  hw settings detector -s 8          # make slot 8 the detector (default)
+  hw settings detector -s 3          # make slot 3 the detector instead
+  hw settings detector --disable     # no detector slot; all 8 slots behave like upstream
+  hw settings store                  # persist to flash
+  ```
+
+  The default after upgrading is slot 8 (the previous hardcoded value), so nothing changes
+  until you move or disable it. When disabled, every slot behaves exactly like upstream.
 
 - **Colours:** hardcoded in `detector_led_process()` in `firmware/application/src/app_main.c`.
 - **Memory time and sample rate:** `DETECTOR_HOLD_MS` (default `3000`) and `DETECTOR_SAMPLE_MS` (default `100`) in `app_main.c`. Rebuild to change them.
-- **Slots 1–7** behave exactly like upstream.
+- **Every other slot** behaves exactly like upstream.
 
 ---
 
@@ -137,23 +149,51 @@ It loops over every type indefinitely, retrying if a card is missed on the first
 stops when it clones a tag **or you press either button** to cancel. The watchdog is fed before
 every individual scan, so a long search never resets the device.
 
-**Assign manually over USB CLI** (set the slot type, then write the raw frame, MSB-first):
+**Assign to a slot with the card's own fields (CLI, no rebuild).** Each format has an
+`econfig` command that takes the fields the card actually carries, builds the exact on-air
+frame (MSB-first) and writes it to the slot — `-s <1-8>` targets a slot, otherwise the active
+slot is used. The frame the emulator replays is validated against a Python mirror of the
+firmware decoders (`software/script/tests/test_lf_encode.py`), so read and emulate round-trip.
+
+```
+lf awid econfig --fmt 26 --fc 12 --cn 3456     # AWID 26/34/37/40/50-bit Wiegand
+lf gallagher econfig --rc 0 --fc 9876 --cn 1234 --il 1
+lf visa2000 econfig --id 618173
+lf noralsy econfig --cn 1337 --year 2019
+lf presco econfig --code 0x8D1BC100            # 32-bit fullcode (decimal or 0x hex)
+lf fdxb econfig --country 999 --national 1234567890   # ISO 11784/85 animal tag
+lf gproxii econfig --xor 141 --fmt 26 --fc 123 --cn 1337
+lf destron econfig --uid 123456787F            # 5 bytes, each 00-7F
+hw slot store                                  # persist to flash
+```
+
+Run any of them with no fields (e.g. `lf awid econfig`) to read back the current frame.
+
+**Securakey and Nedap have no public field encoder**, so they are raw-frame only. Give the
+full on-air frame with `--raw` (or use the generic `lf raw econfig`):
+
+```
+lf securakey econfig --raw <12-byte hex>
+lf nedap econfig --raw <16-byte hex>
+```
+
+**Generic raw path (any of the ten formats):** set the slot type, then write/read the raw frame.
 
 ```
 hw slot type -t AWID          # set active slot's LF type (any name from the table)
-lf raw econfig --data 01aa55aa55aa55aa55aa55a5   # write the on-air frame (12B 96-bit / 16B 128-bit)
+lf raw econfig --data 011d81711dd1181111111111   # write the on-air frame (12B 96-bit / 16B 128-bit)
 lf raw econfig                # no --data: read back the current frame
 hw slot store                 # persist to flash
 ```
 
-The raw frame is the full on-air bitstream including preamble. `lf raw econfig` works for any of
-the ten formats above; the device validates the byte length against the slot's current LF type.
+The raw frame is the full on-air bitstream including preamble. The device validates the byte
+length against the slot's current LF type.
 
 ## Files touched
 
 - `firmware/application/src/app_main.c`: LF auto-clone, field generator LEDs and emulation pause, detector LED painting and the detector's 100 ms sample / 3 s hold timer.
 - `firmware/application/src/settings.h`: new button function `SettingsButtonCloneLfAuto = 6`.
-- `firmware/application/src/rfid/nfctag/tag_emulation.c/.h`: detector slot definition; slot 8 always senses HF and LF.
+- `firmware/application/src/rfid/nfctag/tag_emulation.c/.h`: the detector slot always senses HF and LF (now driven by the runtime setting).
 - `firmware/application/src/rfid/nfctag/hf/nfc_14a.c`: in detector mode, HF field sensing without ever responding. The NFCT is activated so "field lost" events get through.
 - `firmware/application/src/rfid/nfctag/lf/lf_tag_em.c`: in detector mode, LF field sensing with no broadcast, plus polling for when the field goes away.
 - `software/script/chameleon_enum.py`: `ButtonPressFunction.CLONE_LF = 6`, so the CLI can set it.
@@ -168,3 +208,14 @@ the ten formats above; the device validates the byte length against the slot's c
   - `firmware/application/src/app_cmd.c` + `data_cmd.h`: generic `LF_RAW_SET/GET_EMU_DATA` commands.
   - `firmware/application/Makefile`: new source files.
   - `software/script/chameleon_enum.py`, `chameleon_cmd.py`, `chameleon_cli_unit.py`: CLI types, methods and the `lf raw econfig` command.
+
+- Per-format field assignment (§4):
+  - `software/script/chameleon_lf_encode.py`: field→on-air-frame encoders for AWID, Gallagher, Visa2000, Noralsy, Presco, FDX-B, gProxII and Destron (ported from the Proxmark3 client).
+  - `software/script/chameleon_cli_unit.py`: `lf <format> econfig` commands (fields, `-s` slot targeting, `--raw` fallback; Securakey/Nedap are raw-only).
+  - `software/script/tests/test_lf_encode.py`: checks every encoder against a Python mirror of the firmware validators.
+
+- Runtime field-detector slot (§3):
+  - `firmware/application/src/settings.{h,c}`: config version 8 adds `detector_slot` (0-based, `0xFF` = off) with init/migration/getter/setter.
+  - `firmware/application/src/rfid/nfctag/tag_emulation.{c,h}`: `tag_emulation_is_detector_slot()` / `tag_emulation_get_detector_slot()` read the setting; the hardcoded `TAG_DETECTOR_SLOT` macro is gone.
+  - `firmware/application/src/app_cmd.c` + `data_cmd.h`: `GET/SET_DETECTOR_SLOT` commands (1045/1046).
+  - `software/script/chameleon_enum.py`, `chameleon_cmd.py`, `chameleon_cli_unit.py`: `hw settings detector` command.

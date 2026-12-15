@@ -275,6 +275,26 @@ static data_frame_tx_t *cmd_processor_set_long_press_threshold(uint16_t cmd, uin
     return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
 }
 
+static data_frame_tx_t *cmd_processor_get_detector_slot(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    (void)status;
+    (void)length;
+    (void)data;
+    uint8_t slot = settings_get_detector_slot();
+    return data_frame_make(cmd, STATUS_SUCCESS, 1, &slot);
+}
+
+static data_frame_tx_t *cmd_processor_set_detector_slot(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
+    if (length != 1) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    // 0..7 selects a detector slot; any other value (e.g. 0xFF) disables the detector.
+    if (data[0] >= TAG_MAX_SLOT_NUM && data[0] != SETTINGS_DETECTOR_SLOT_DISABLED) {
+        return data_frame_make(cmd, STATUS_PAR_ERR, 0, NULL);
+    }
+    settings_set_detector_slot(data[0]);
+    return data_frame_make(cmd, STATUS_SUCCESS, 0, NULL);
+}
+
 #if defined(PROJECT_CHAMELEON_ULTRA)
 
 static data_frame_tx_t *cmd_processor_hf14a_scan(uint16_t cmd, uint16_t status, uint16_t length, uint8_t *data) {
@@ -3365,6 +3385,8 @@ static cmd_data_map_t m_data_cmd_map[] = {
     {    DATA_CMD_GET_ALL_SLOT_NICKS,           NULL,                        cmd_processor_get_all_slot_nicks,            NULL                   },
     {    DATA_CMD_GET_LONG_PRESS_THRESHOLD,     NULL,                        cmd_processor_get_long_press_threshold,      NULL                   },
     {    DATA_CMD_SET_LONG_PRESS_THRESHOLD,     NULL,                        cmd_processor_set_long_press_threshold,      NULL                   },
+    {    DATA_CMD_GET_DETECTOR_SLOT,            NULL,                        cmd_processor_get_detector_slot,             NULL                   },
+    {    DATA_CMD_SET_DETECTOR_SLOT,            NULL,                        cmd_processor_set_detector_slot,             NULL                   },
 
 #if defined(PROJECT_CHAMELEON_ULTRA)
 

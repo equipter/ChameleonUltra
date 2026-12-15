@@ -53,6 +53,7 @@ from chameleon_enum import (
     MfcValueBlockOperator,
 )
 from chameleon_enum import HIDFormat
+import chameleon_lf_encode as lf_encode
 from crypto1 import Crypto1
 
 # NXP IDs based on https://www.nxp.com/docs/en/application-note/AN10833.pdf
@@ -978,6 +979,16 @@ lf_generic = lf.subgroup("generic", "Generic commands")
 lf_idteck = lf.subgroup("idteck", "IDTECK commands")
 lf_pyramid = lf.subgroup("pyramid", "Farpointe/Pyramid commands")
 lf_raw = lf.subgroup("raw", "Raw-frame LF formats (Gallagher, Securakey, FDX-B, gProxII, Nedap, Presco, Visa2000, Noralsy, AWID, Destron)")
+lf_gallagher = lf.subgroup("gallagher", "Gallagher commands")
+lf_securakey = lf.subgroup("securakey", "Securakey commands")
+lf_fdxb = lf.subgroup("fdxb", "FDX-B (animal) commands")
+lf_gproxii = lf.subgroup("gproxii", "Guardall gProxII commands")
+lf_nedap = lf.subgroup("nedap", "Nedap commands")
+lf_presco = lf.subgroup("presco", "Presco commands")
+lf_visa2000 = lf.subgroup("visa2000", "Visa2000 commands")
+lf_noralsy = lf.subgroup("noralsy", "Noralsy commands")
+lf_awid = lf.subgroup("awid", "AWID commands")
+lf_destron = lf.subgroup("destron", "Destron (animal) commands")
 
 
 @root.command("clear")
@@ -7439,6 +7450,267 @@ class LFRawEconfig(DeviceRequiredUnit):
             print(f"   {color_string((CG, resp['frame'].hex().upper()))}")
 
 
+class _LFFormatEconfig(SlotIndexArgsAndGoUnit, DeviceRequiredUnit):
+    """Base for the raw-frame LF format econfig commands: set the (active or
+    -s) slot's LF type to this format and write the on-air frame built from the
+    card fields. Subclasses set `tag_type` and implement `build_frame`."""
+
+    tag_type: TagSpecificType = None
+
+    def add_raw_arg(self, parser: ArgumentParserNoExit):
+        parser.add_argument(
+            "--raw",
+            type=str,
+            required=False,
+            metavar="<hex>",
+            help="Write this full on-air frame (hex) instead of building it from fields",
+        )
+
+    def build_frame(self, args: argparse.Namespace) -> bytes:
+        """Return the on-air frame bytes from the parsed field args, or None to
+        just read back the current frame."""
+        raise NotImplementedError
+
+    def _show_current(self):
+        slotinfo = self.cmd.get_slot_info()
+        selected = SlotNumber.from_fw(self.cmd.get_active_slot())
+        lf_tag_type = TagSpecificType(slotinfo[selected - 1]["lf"])
+        if lf_tag_type != self.tag_type:
+            print(f"{color_string((CY, 'Note'))}: active slot LF type is {lf_tag_type.name}, not {self.tag_type.name}.")
+            return
+        resp = self.cmd.lf_raw_get_emu_data()
+        print(f" - {self.tag_type.name} raw frame:")
+        print(f"   {color_string((CG, resp['frame'].hex().upper()))}")
+
+    def on_exec(self, args: argparse.Namespace):
+        raw = getattr(args, "raw", None)
+        try:
+            frame = bytes.fromhex(raw) if raw is not None else self.build_frame(args)
+        except ValueError as e:
+            print(color_string((CR, f"Error: {e}")))
+            return
+        if frame is None:
+            self._show_current()
+            return
+        expected = LF_RAW_FRAME_SIZES[self.tag_type]
+        if len(frame) != expected:
+            print(color_string((CR, f"Error: {self.tag_type.name} expects {expected} bytes, got {len(frame)}.")))
+            return
+        # self.slot_num is the active slot here (SlotIndexArgsAndGoUnit).
+        self.cmd.set_slot_tag_type(self.slot_num, self.tag_type)
+        self.cmd.set_slot_data_default(self.slot_num, self.tag_type)
+        self.cmd.lf_raw_set_emu_data(frame)
+        print(f" - Slot {self.slot_num} LF set to {self.tag_type.name}: "
+              f"{color_string((CG, frame.hex().upper()))}")
+        print(color_string((CY, "Enable the slot's LF side if needed (hw slot enable -s "
+                                 f"{self.slot_num} --lf) and run 'hw slot store' to persist.")))
+
+
+@lf_awid.command("econfig")
+class LFAwidEconfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.AWID
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign an AWID card to a slot from its Wiegand fields. "
+                              "With no fields, reads back the current frame.")
+        self.add_slot_args(parser)
+        parser.add_argument("--fmt", type=int, choices=sorted(lf_encode.AWID_FORMATS),
+                            help="Wiegand format length (default 26)", default=None)
+        parser.add_argument("--fc", type=int, help="facility code")
+        parser.add_argument("--cn", type=int, help="card number")
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        if args.fc is None and args.cn is None and args.fmt is None:
+            return None
+        return lf_encode.awid(args.fmt or 26, args.fc or 0, args.cn or 0)
+
+
+@lf_gallagher.command("econfig")
+class LFGallagherEconfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.Gallagher
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign a Gallagher card to a slot from region/facility/card/issue. "
+                              "With no fields, reads back the current frame.")
+        self.add_slot_args(parser)
+        parser.add_argument("--rc", type=int, help="region code (0-15)")
+        parser.add_argument("--fc", type=int, help="facility code (0-65535)")
+        parser.add_argument("--cn", type=int, help="card number (0-16777215)")
+        parser.add_argument("--il", type=int, help="issue level (0-15)")
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        if args.rc is None and args.fc is None and args.cn is None and args.il is None:
+            return None
+        return lf_encode.gallagher(args.rc or 0, args.fc or 0, args.cn or 0, args.il or 0)
+
+
+@lf_visa2000.command("econfig")
+class LFVisa2000Econfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.Visa2000
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign a Visa2000 card to a slot from its 32-bit id. "
+                              "With no fields, reads back the current frame.")
+        self.add_slot_args(parser)
+        parser.add_argument("--id", type=int, help="card id (0-4294967295)")
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        if args.id is None:
+            return None
+        return lf_encode.visa2000(args.id)
+
+
+@lf_noralsy.command("econfig")
+class LFNoralsyEconfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.Noralsy
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign a Noralsy card to a slot from its card number and year. "
+                              "With no fields, reads back the current frame.")
+        self.add_slot_args(parser)
+        parser.add_argument("--cn", type=int, help="card number (decimal)")
+        parser.add_argument("--year", type=int, help="year (e.g. 2024)", default=None)
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        if args.cn is None and args.year is None:
+            return None
+        return lf_encode.noralsy(args.cn or 0, args.year or 0)
+
+
+@lf_presco.command("econfig")
+class LFPrescoEconfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.Presco
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign a Presco card to a slot from its 32-bit fullcode. "
+                              "With no fields, reads back the current frame.")
+        self.add_slot_args(parser)
+        parser.add_argument("--code", type=lambda x: int(x, 0),
+                            help="32-bit fullcode (decimal or 0x hex)")
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        if args.code is None:
+            return None
+        return lf_encode.presco(args.code)
+
+
+@lf_fdxb.command("econfig")
+class LFFdxbEconfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.FDXB
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign an FDX-B (ISO 11784/85 animal) tag to a slot from "
+                              "country and national codes. With no fields, reads back the current frame.")
+        self.add_slot_args(parser)
+        parser.add_argument("--country", type=int, help="country code (0-1023)")
+        parser.add_argument("--national", type=int, help="national code (0 .. 2^38-1)")
+        parser.add_argument("--no-animal", action="store_true", help="clear the animal flag")
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        if args.country is None and args.national is None:
+            return None
+        return lf_encode.fdxb(args.national or 0, args.country or 0,
+                              0 if args.no_animal else 1)
+
+
+@lf_gproxii.command("econfig")
+class LFGProxIIEconfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.gProxII
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign a Guardall gProxII card to a slot from its Wiegand fields. "
+                              "With no fields, reads back the current frame.")
+        self.add_slot_args(parser)
+        parser.add_argument("--xor", type=int, dest="xorkey",
+                            help="8-bit installation xor key (0-255)")
+        parser.add_argument("--fmt", type=int, choices=lf_encode.GPROXII_FORMATS,
+                            help="format length 26|32|36|40 (default 26)", default=None)
+        parser.add_argument("--fc", type=int, help="facility code")
+        parser.add_argument("--cn", type=int, help="card number")
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        if args.xorkey is None and args.fc is None and args.cn is None and args.fmt is None:
+            return None
+        if args.xorkey is None:
+            raise ValueError("gProxII needs --xor (the installation's 8-bit xor key)")
+        return lf_encode.gproxii(args.xorkey, args.fmt or 26, args.fc or 0, args.cn or 0)
+
+
+@lf_destron.command("econfig")
+class LFDestronEconfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.Destron
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign a Destron (animal) tag to a slot from its 5-byte UID "
+                              "(10 hex chars, each byte 00-7F). With no fields, reads back the current frame.")
+        self.add_slot_args(parser)
+        parser.add_argument("--uid", type=str, help="5-byte UID as 10 hex characters")
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        if args.uid is None:
+            return None
+        uid = bytes.fromhex(args.uid)
+        return lf_encode.destron(uid)
+
+
+@lf_securakey.command("econfig")
+class LFSecurakeyEconfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.Securakey
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign a Securakey card to a slot. Securakey has no public field "
+                              "encoder, so give the full 12-byte on-air frame with --raw. "
+                              "With no --raw, reads back the current frame.")
+        self.add_slot_args(parser)
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        return None  # raw-only; --raw handled by the base class
+
+
+@lf_nedap.command("econfig")
+class LFNedapEconfig(_LFFormatEconfig):
+    tag_type = TagSpecificType.Nedap
+
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = ("Assign a Nedap card to a slot. Nedap has no public field "
+                              "encoder, so give the full 16-byte on-air frame with --raw. "
+                              "With no --raw, reads back the current frame.")
+        self.add_slot_args(parser)
+        self.add_raw_arg(parser)
+        return parser
+
+    def build_frame(self, args):
+        return None  # raw-only; --raw handled by the base class
+
+
 @lf_jablotron.command("read")
 class LFJablotronRead(ReaderRequiredUnit):
     def args_parser(self) -> ArgumentParserNoExit:
@@ -8036,6 +8308,54 @@ class HWSettingsLongPressThreshold(DeviceRequiredUnit):
         else:
             current = self.cmd.get_long_press_threshold()
             print(f"Current long press threshold: {current} ms")
+
+
+@hw_settings.command("detector")
+class HWSettingsDetectorSlot(DeviceRequiredUnit):
+    def args_parser(self) -> ArgumentParserNoExit:
+        parser = ArgumentParserNoExit()
+        parser.description = (
+            "Get or set the field-detector slot. The chosen slot stops acting as a "
+            "card and instead senses LF/HF reader fields on its LED (LF=blue, HF=red, "
+            "both=green, idle=white). Use --disable to turn the detector off entirely."
+        )
+        slot_choices = [x.value for x in SlotNumber]
+        parser.add_argument(
+            "-s",
+            "--slot",
+            type=int,
+            required=False,
+            metavar="<1-8>",
+            choices=slot_choices,
+            help=f"Slot to use as the field detector: {slot_choices}",
+        )
+        parser.add_argument(
+            "--disable",
+            action="store_true",
+            help="Disable the detector (every slot behaves like upstream)",
+        )
+        return parser
+
+    def on_exec(self, args: argparse.Namespace):
+        DISABLED = 0xFF
+        if args.disable and args.slot is not None:
+            print(color_string((CR, "Error: give either --slot or --disable, not both.")))
+            return
+        if args.disable:
+            self.cmd.set_detector_slot(DISABLED)
+            print("Field detector disabled.")
+            print(color_string((CY, "Do not forget to store your settings in flash!")))
+        elif args.slot is not None:
+            # CLI slots are 1-based; firmware stores a 0-based index.
+            self.cmd.set_detector_slot(args.slot - 1)
+            print(f"Field detector set to slot {args.slot}.")
+            print(color_string((CY, "Do not forget to store your settings in flash!")))
+        else:
+            current = self.cmd.get_detector_slot()
+            if current >= len(SlotNumber):
+                print("Field detector: disabled")
+            else:
+                print(f"Field detector: slot {current + 1}")
 
 
 @hw.command("raw")

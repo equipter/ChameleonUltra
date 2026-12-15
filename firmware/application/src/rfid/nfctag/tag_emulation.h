@@ -104,9 +104,11 @@ void tag_emulation_set_slot(uint8_t index);
 uint8_t tag_emulation_get_slot(void);
 
 // Field detector slot (0-based): when active in tag mode the device never answers a
-// reader, it only senses HF/LF fields and shows them on the slot LED.
-#define TAG_DETECTOR_SLOT 7
+// reader, it only senses HF/LF fields and shows them on the slot LED. The slot is
+// chosen at runtime (persisted setting, CLI-assignable); 0xFF disables the detector.
 bool tag_emulation_is_detector_slot(void);
+// Current detector slot (0-based), or 0xFF when the detector is disabled.
+uint8_t tag_emulation_get_detector_slot(void);
 extern volatile bool g_detector_hf_field;
 extern volatile bool g_detector_lf_field;
 extern volatile uint32_t g_detector_hf_seen;
